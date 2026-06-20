@@ -1,0 +1,3048 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<!-- PWA: theme / status bar -->
+<meta name="theme-color" content="#0d0f12" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f0f2f5"  media="(prefers-color-scheme: light)">
+<!-- iOS PWA -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FitLog">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="512x512" href="icon-512.png">
+<!-- iOS splash screens (optional — helps remove white flash) -->
+<meta name="mobile-web-app-capable" content="yes">
+<!-- Manifest -->
+<link rel="manifest" href="manifest.json">
+<!-- Favicon -->
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<title>FitLog</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg:#0d0f12; --s1:#161a1f; --s2:#1e2329; --s3:#252b34;
+  --border:#2a3040; --border2:#333d4d;
+  --text:#e8ecf1; --muted:#7a8899; --dim:#3d4a5c;
+  --green:#00e676; --green-dim:rgba(0,230,118,.14); --green-glow:rgba(0,230,118,.3);
+  --blue:#29b6f6; --blue-dim:rgba(41,182,246,.14);
+  --red:#ef5350; --red-dim:rgba(239,83,80,.14);
+  --yellow:#ffd740; --yellow-dim:rgba(255,215,64,.14);
+  --purple:#ce93d8; --purple-dim:rgba(206,147,216,.14);
+  --orange:#ff9800; --orange-dim:rgba(255,152,0,.14);
+  --gray:#78909c; --gray-dim:rgba(120,144,156,.14);
+  --accent:#00e676;
+  --r:14px; --r-sm:10px; --r-xs:7px;
+  --shadow:0 4px 24px rgba(0,0,0,.5);
+}
+[data-theme=light]{
+  --bg:#f0f2f5; --s1:#ffffff; --s2:#f5f7fa; --s3:#eef0f4;
+  --border:#dde1e8; --border2:#c8cdd8;
+  --text:#1a1f2e; --muted:#6b7280; --dim:#b0b8c8;
+  --green:#00a854; --green-dim:rgba(0,168,84,.1); --green-glow:rgba(0,168,84,.25);
+  --shadow:0 4px 24px rgba(0,0,0,.1);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0;}
+html,body{height:100%;overflow:hidden;}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);font-size:15px;}
+#app{display:flex;flex-direction:column;height:100dvh;max-width:500px;margin:0 auto;position:relative;}
+
+/* ── SCREENS ── */
+.screen{display:none;flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding-bottom:76px;}
+.screen.active{display:block;}
+.pad{padding:0 14px;}
+
+/* ── BOTTOM NAV ── */
+#bottom-nav{flex-shrink:0;background:var(--s1);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom);z-index:30;}
+.nav-inner{display:grid;grid-template-columns:repeat(5,1fr);}
+.nav-btn{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;background:none;border:none;cursor:pointer;color:var(--muted);font-size:10px;font-weight:600;transition:color .15s;}
+.nav-btn svg{stroke:var(--muted);transition:stroke .15s;}
+.nav-btn.active{color:var(--green);}
+.nav-btn.active svg{stroke:var(--green);}
+.nav-btn:active{transform:scale(.9);}
+.nav-center{position:relative;}
+.nav-center .nav-btn{color:var(--bg);}
+.nav-fab{position:absolute;top:-18px;left:50%;transform:translateX(-50%);width:52px;height:52px;background:var(--green);border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 20px var(--green-glow);cursor:pointer;transition:transform .15s;}
+.nav-fab:active{transform:translateX(-50%) scale(.9);}
+.nav-fab svg{stroke:#000;}
+
+/* ── CARDS ── */
+.card{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:12px;}
+.card-title{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.6px;text-transform:uppercase;margin-bottom:10px;}
+
+/* ── HEADER ── */
+.screen-header{padding:52px 14px 12px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--bg);z-index:10;backdrop-filter:blur(16px);}
+.screen-header h1{font-size:22px;font-weight:800;letter-spacing:-.5px;}
+.header-actions{display:flex;gap:8px;}
+.icon-btn{width:34px;height:34px;background:var(--s2);border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted);transition:all .15s;}
+.icon-btn:active{transform:scale(.9);background:var(--s3);}
+
+/* ── INPUTS ── */
+.field{background:var(--s2);border:1px solid var(--border);border-radius:var(--r-sm);padding:10px 12px;color:var(--text);font-size:15px;width:100%;outline:none;transition:border-color .15s;font-family:inherit;min-height:44px;}
+.field:focus{border-color:var(--green);}
+.field::placeholder{color:var(--muted);}
+select.field{cursor:pointer;}
+textarea.field{resize:none;min-height:72px;}
+.label{font-size:11px;font-weight:700;color:var(--muted);display:block;margin-bottom:5px;letter-spacing:.4px;}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.form-row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
+.form-group{margin-bottom:12px;}
+
+/* ── BUTTONS ── */
+.btn{display:flex;align-items:center;justify-content:center;gap:7px;border:none;border-radius:var(--r-sm);padding:12px 18px;font-size:14px;font-weight:700;cursor:pointer;transition:all .15s;font-family:inherit;min-height:44px;}
+.btn:active{transform:scale(.97);}
+.btn-primary{background:var(--green);color:#000;width:100%;box-shadow:0 3px 14px var(--green-glow);}
+.btn-secondary{background:var(--s2);color:var(--text);border:1px solid var(--border);width:100%;}
+.btn-danger{background:var(--red-dim);color:var(--red);border:1px solid rgba(239,83,80,.3);width:100%;}
+.btn-sm{padding:7px 14px;font-size:13px;width:auto;min-height:36px;}
+.btn-ghost{background:none;color:var(--muted);width:auto;padding:4px 8px;min-height:32px;font-size:13px;}
+
+/* ── CHIPS ── */
+.chips{display:flex;flex-wrap:wrap;gap:6px;}
+.chip{padding:6px 13px;border-radius:20px;font-size:12px;font-weight:600;background:var(--s2);border:1px solid var(--border);cursor:pointer;transition:all .15s;color:var(--muted);}
+.chip:active{transform:scale(.95);}
+.chip.on{background:var(--green-dim);border-color:var(--green);color:var(--green);}
+
+/* ── CALENDAR ── */
+.cal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+.cal-month{font-size:17px;font-weight:800;letter-spacing:-.3px;}
+.cal-nav{display:flex;gap:6px;}
+.cal-nav-btn{width:30px;height:30px;background:var(--s2);border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted);font-size:16px;line-height:1;}
+.cal-nav-btn:active{transform:scale(.9);}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;}
+.cal-dow{text-align:center;font-size:10px;font-weight:700;color:var(--dim);padding:4px 0;letter-spacing:.3px;}
+.cal-day{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:1;cursor:pointer;border-radius:8px;transition:background .15s;-webkit-user-select:none;user-select:none;}
+.cal-day:active{background:var(--s3);}
+.cal-day.today .cal-num{color:var(--green);font-weight:800;}
+.cal-day.other .cal-num{opacity:.25;}
+.cal-day.selected{outline:2px solid var(--green);outline-offset:-2px;}
+.cal-num{font-size:12px;font-weight:500;position:relative;z-index:2;pointer-events:none;}
+/* Volume bubbles */
+.vol-bubble{position:absolute;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:1;}
+.vol-xs{width:26px;height:26px;opacity:.55;}
+.vol-s {width:30px;height:30px;opacity:.65;}
+.vol-m {width:34px;height:34px;opacity:.75;}
+.vol-l {width:38px;height:38px;opacity:.85;}
+.vol-xl{width:42px;height:42px;opacity:.95;}
+/* Part colors */
+.part-chest    {background:var(--red);}
+.part-back     {background:var(--blue);}
+.part-legs     {background:var(--green);}
+.part-shoulders{background:var(--yellow);}
+.part-arms     {background:var(--purple);}
+.part-core     {background:var(--orange);}
+.part-full     {background:var(--gray);}
+
+/* ── STATS ROW ── */
+.stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;}
+.stat-box{background:var(--s1);border:1px solid var(--border);border-radius:var(--r-sm);padding:11px 10px;text-align:center;}
+.stat-val{font-size:20px;font-weight:800;letter-spacing:-.5px;}
+.stat-lbl{font-size:10px;color:var(--muted);margin-top:2px;}
+
+/* ── STREAK ── */
+.streak-card{background:linear-gradient(135deg,#0d2218,#0a1a2e);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;}
+.streak-num{font-size:44px;font-weight:900;color:var(--green);line-height:1;letter-spacing:-2px;}
+.streak-flames{display:flex;gap:3px;margin-top:4px;}
+.flame{font-size:18px;opacity:.2;filter:grayscale(1);}
+.flame.lit{opacity:1;filter:none;}
+
+/* ── PR LIST ── */
+.pr-item{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);}
+.pr-item:last-child{border-bottom:none;}
+.pr-name{font-size:13px;font-weight:600;}
+.pr-sub{font-size:11px;color:var(--muted);margin-top:1px;}
+.pr-val{font-size:18px;font-weight:800;color:var(--green);}
+
+/* ── HISTORY ── */
+.hist-item{display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:1px solid var(--border);cursor:pointer;}
+.hist-item:last-child{border-bottom:none;}
+.hist-dot{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0;}
+.hist-info{flex:1;min-width:0;}
+.hist-date{font-size:13px;font-weight:700;}
+.hist-meta{font-size:11px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.hist-vol{font-size:13px;font-weight:800;color:var(--green);flex-shrink:0;}
+
+/* ── TODAY CARD ── */
+.today-card{background:var(--s1);border:1px solid var(--border);border-radius:var(--r);padding:14px;margin-bottom:12px;}
+.today-ex-row{display:flex;align-items:center;gap:8px;padding:7px 9px;background:var(--s2);border-radius:var(--r-xs);margin-bottom:5px;}
+.today-ex-row:last-child{margin-bottom:0;}
+.dot8{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+
+/* ── WORKOUT LOGGER ── */
+.ex-card{background:var(--s2);border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:10px;overflow:hidden;}
+.ex-card-head{padding:10px 12px;display:flex;align-items:center;justify-content:space-between;}
+.ex-card-name{font-size:14px;font-weight:700;}
+.set-header{display:grid;grid-template-columns:26px 1fr 1fr 1fr 42px;gap:6px;padding:5px 12px;font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.3px;border-top:1px solid var(--border);}
+.set-row{display:grid;grid-template-columns:26px 1fr 1fr 1fr 42px;gap:6px;padding:6px 12px;align-items:center;border-top:1px solid var(--border);}
+.set-row.done-row{background:rgba(0,230,118,.04);}
+.set-num{font-size:11px;color:var(--muted);text-align:center;font-weight:700;}
+.set-in{background:var(--s1);border:1px solid var(--border);border-radius:6px;padding:7px 5px;color:var(--text);font-size:14px;font-weight:600;text-align:center;width:100%;outline:none;font-family:inherit;min-height:36px;}
+.set-in:focus{border-color:var(--green);}
+.check-btn{width:36px;height:36px;border-radius:8px;border:2px solid var(--border);background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;}
+.check-btn.done{background:var(--green);border-color:var(--green);}
+.check-btn:active{transform:scale(.9);}
+.add-set-row{padding:8px 12px;border-top:1px solid var(--border);text-align:center;}
+.add-set-btn{background:none;border:none;color:var(--green);font-size:13px;font-weight:700;cursor:pointer;padding:4px;}
+.prev-hint{font-size:10px;color:var(--dim);padding:3px 12px;border-top:1px solid var(--border);}
+
+/* ── TIMER WIDGET ── */
+#timer-widget{position:fixed;top:0;left:0;right:0;max-width:500px;margin:0 auto;z-index:50;background:linear-gradient(135deg,rgba(0,40,20,.97),rgba(0,20,40,.97));backdrop-filter:blur(20px);border-bottom:1px solid var(--border);padding:12px 14px;transform:translateY(-100%);transition:transform .3s cubic-bezier(.4,0,.2,1);}
+#timer-widget.visible{transform:translateY(0);}
+.timer-ring{transform:rotate(-90deg);}
+.timer-ring circle{transition:stroke-dashoffset .6s linear;}
+
+/* ── CHARTS ── */
+.chart-wrap{position:relative;height:200px;margin-bottom:10px;}
+.filter-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;margin-bottom:14px;}
+.filter-chip{padding:5px 13px;border-radius:20px;border:1px solid var(--border);background:var(--s2);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;min-height:32px;transition:all .15s;}
+.filter-chip.on{background:var(--green-dim);border-color:var(--green);color:var(--green);}
+
+/* ── MENU CARDS ── */
+.menu-card{background:var(--s1);border:1px solid var(--border);border-radius:var(--r-sm);padding:12px 14px;margin-bottom:8px;display:flex;align-items:center;gap:12px;cursor:pointer;transition:background .15s;}
+.menu-card:active{background:var(--s2);}
+.menu-icon-box{width:42px;height:42px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;}
+.menu-info{flex:1;min-width:0;}
+.menu-name{font-size:14px;font-weight:700;}
+.menu-exs{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* ── ANALYSIS ── */
+.analysis-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.a-box{background:var(--s2);border-radius:var(--r-xs);padding:11px;}
+.a-label{font-size:10px;color:var(--muted);margin-bottom:3px;}
+.a-val{font-size:20px;font-weight:800;letter-spacing:-.5px;}
+.a-change{font-size:11px;margin-top:2px;}
+.up{color:var(--green);}
+.dn{color:var(--red);}
+
+/* ── MODAL ── */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.72);backdrop-filter:blur(10px);z-index:60;display:flex;align-items:flex-end;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s;}
+.overlay.open{opacity:1;pointer-events:auto;}
+.sheet{background:var(--s1);border-radius:22px 22px 0 0;padding:0;width:100%;max-width:500px;transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);max-height:94dvh;display:flex;flex-direction:column;}
+.overlay.open .sheet{transform:translateY(0);}
+.sheet-handle{width:36px;height:4px;background:var(--border2);border-radius:2px;margin:14px auto 0;}
+.sheet-head{padding:16px 18px 10px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;}
+.sheet-title{font-size:17px;font-weight:800;}
+.sheet-body{padding:0 18px 24px;overflow-y:auto;flex:1;}
+
+/* ── TOAST ── */
+#toasts{position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:999;display:flex;flex-direction:column;gap:8px;pointer-events:none;width:calc(100% - 28px);max-width:440px;}
+.toast-item{background:var(--s2);border:1px solid var(--border);border-radius:12px;padding:11px 15px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:9px;opacity:0;transform:translateY(-10px) scale(.96);transition:all .22s;pointer-events:auto;}
+.toast-item.in{opacity:1;transform:translateY(0) scale(1);}
+
+/* ── MISC ── */
+.section-divider{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.5px;text-transform:uppercase;padding:14px 0 6px;}
+.empty{text-align:center;padding:40px 20px;color:var(--muted);}
+.empty-icon{font-size:44px;margin-bottom:10px;}
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;}
+.part-badge-chest    {background:var(--red-dim);   color:var(--red);}
+.part-badge-back     {background:var(--blue-dim);  color:var(--blue);}
+.part-badge-legs     {background:var(--green-dim); color:var(--green);}
+.part-badge-shoulders{background:var(--yellow-dim);color:var(--yellow);}
+.part-badge-arms     {background:var(--purple-dim);color:var(--purple);}
+.part-badge-core     {background:var(--orange-dim);color:var(--orange);}
+.part-badge-full     {background:var(--gray-dim);  color:var(--gray);}
+.part-badge-running  {background:rgba(0,188,212,.14);color:#00bcd4;}
+.part-badge-stretching{background:rgba(171,71,188,.14);color:#ab47bc;}
+.part-running  {background:#00bcd4;}
+.part-stretching{background:#ab47bc;}
+/* Goal colors */
+.goal-green{color:#00e676;} .goal-yellow{color:#ffd740;} .goal-red{color:#ef5350;}
+.goal-box{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;margin-bottom:8px;}
+.goal-box-green{border-color:rgba(0,230,118,.4);background:rgba(0,230,118,.07);}
+.goal-box-yellow{border-color:rgba(255,215,64,.4);background:rgba(255,215,64,.07);}
+.goal-box-red{border-color:rgba(239,83,80,.4);background:rgba(239,83,80,.07);}
+/* Activity type chips */
+.act-chips{display:flex;gap:8px;margin-bottom:16px;}
+.act-chip{flex:1;padding:12px 4px;border-radius:var(--r-sm);border:2px solid var(--border);background:var(--s2);cursor:pointer;text-align:center;transition:all .15s;}
+.act-chip:active{transform:scale(.95);}
+.act-icon{font-size:24px;margin-bottom:3px;}
+.act-label{font-size:12px;font-weight:700;color:var(--muted);}
+.act-chip.on{border-color:var(--green);background:var(--green-dim);}
+.act-chip.on .act-label{color:var(--green);}
+/* Sub-tabs */
+.sub-tabs{display:flex;gap:0;background:var(--s2);border-radius:var(--r-sm);padding:3px;margin-bottom:14px;}
+.sub-tab{flex:1;padding:8px;text-align:center;font-size:13px;font-weight:700;color:var(--muted);border-radius:8px;cursor:pointer;transition:all .15s;}
+.sub-tab.on{background:var(--s1);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.2);}
+/* Nutrition */
+.nutr-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);}
+.nutr-row:last-child{border-bottom:none;}
+.nutr-label{font-size:13px;font-weight:600;}
+.nutr-val{font-size:15px;font-weight:800;color:var(--green);}
+.nutr-sub{font-size:11px;color:var(--muted);}
+/* Metric comparison */
+.metric-row{display:flex;align-items:center;justify-content:space-between;padding:11px;background:var(--s2);border-radius:var(--r-xs);margin-bottom:7px;}
+.metric-name{font-size:12px;color:var(--muted);margin-bottom:2px;}
+.metric-val{font-size:22px;font-weight:800;letter-spacing:-.5px;}
+.metric-vs{font-size:11px;color:var(--dim);text-align:right;line-height:1.5;}
+::-webkit-scrollbar{width:3px;height:3px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+.fade-up{animation:fadeUp .22s ease forwards;}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ── TIMER WIDGET ── -->
+<div id="timer-widget">
+  <div style="display:flex;align-items:center;gap:12px;">
+    <div style="position:relative;width:48px;height:48px;flex-shrink:0;">
+      <svg width="48" height="48" class="timer-ring" viewBox="0 0 48 48">
+        <circle cx="24" cy="24" r="20" fill="none" stroke="var(--border)" stroke-width="4"/>
+        <circle id="timer-arc" cx="24" cy="24" r="20" fill="none" stroke="var(--green)" stroke-width="4"
+          stroke-linecap="round" stroke-dasharray="125.66" stroke-dashoffset="0"/>
+      </svg>
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">
+        <span id="timer-display" style="font-size:11px;font-weight:800;color:var(--green);">0:00</span>
+      </div>
+    </div>
+    <div style="flex:1;">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">インターバル休憩中</div>
+      <div style="display:flex;gap:6px;">
+        <button onclick="setTimerDur(60)"  class="btn btn-secondary btn-sm">60s</button>
+        <button onclick="setTimerDur(90)"  class="btn btn-secondary btn-sm">90s</button>
+        <button onclick="setTimerDur(120)" class="btn btn-secondary btn-sm">2分</button>
+        <button onclick="setTimerDur(180)" class="btn btn-secondary btn-sm">3分</button>
+      </div>
+    </div>
+    <button onclick="stopTimer()" style="background:none;border:none;cursor:pointer;color:var(--muted);padding:6px;">✕</button>
+  </div>
+</div>
+
+<!-- ── SCREENS ── -->
+<div id="s-home"     class="screen active"></div>
+<div id="s-history"  class="screen"></div>
+<div id="s-workout"  class="screen"></div>
+<div id="s-progress" class="screen"></div>
+<div id="s-menu"     class="screen"></div>
+
+<!-- ── BOTTOM NAV ── -->
+<nav id="bottom-nav">
+  <div class="nav-inner">
+    <button class="nav-btn active" data-s="home">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke-width="1.9"><path d="M3 12L12 4l9 8M5 10v10h5v-6h4v6h5V10"/></svg>
+      ホーム
+    </button>
+    <button class="nav-btn" data-s="history">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke-width="1.9"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      履歴
+    </button>
+    <div class="nav-center">
+      <div class="nav-fab" id="fab-btn">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </div>
+      <button class="nav-btn" data-s="workout" style="visibility:hidden;">記録</button>
+    </div>
+    <button class="nav-btn" data-s="progress">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke-width="1.9"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      分析
+    </button>
+    <button class="nav-btn" data-s="menu">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      メニュー
+    </button>
+  </div>
+</nav>
+</div><!-- #app -->
+
+<!-- ── MODALS ── -->
+<!-- Day Detail -->
+<div id="m-daydetail" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title" id="dd-title"></span><button class="btn btn-ghost" onclick="closeM('m-daydetail')">閉じる</button></div>
+  <div class="sheet-body" id="dd-body"></div>
+</div></div>
+
+<!-- Day Analysis -->
+<div id="m-dayanalysis" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">📊 詳細分析</span><button class="btn btn-ghost" onclick="closeM('m-dayanalysis')">閉じる</button></div>
+  <div class="sheet-body" id="da-body"></div>
+</div></div>
+
+<!-- Add Exercise -->
+<div id="m-addex" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">種目を追加</span><button class="btn btn-ghost" onclick="closeM('m-addex')">閉じる</button></div>
+  <div class="sheet-body">
+    <div class="form-group">
+      <label class="label">種目名</label>
+      <input id="ex-name-in" class="field" placeholder="例: ベンチプレス" list="ex-suggest" autocomplete="off">
+      <datalist id="ex-suggest"></datalist>
+    </div>
+    <div class="form-group">
+      <label class="label">部位</label>
+      <div class="chips" id="part-chips"></div>
+    </div>
+    <button class="btn btn-primary" onclick="confirmAddEx()">追加する</button>
+  </div>
+</div></div>
+
+<!-- Create / Edit Menu -->
+<div id="m-editmenu" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title" id="editmenu-title">メニューを作成</span><button class="btn btn-ghost" onclick="closeM('m-editmenu')">閉じる</button></div>
+  <div class="sheet-body">
+    <div class="form-group"><label class="label">メニュー名</label><input id="mn-name" class="field" placeholder="例: Push Day" maxlength="20"></div>
+    <div class="form-group"><label class="label">メモ</label><textarea id="mn-note" class="field" placeholder="使用タイミング、強度の目安など..." style="min-height:56px;"></textarea></div>
+    <div class="form-group"><label class="label">アイコン</label>
+      <div class="chips" id="mn-icons">
+        <div class="chip on" data-v="💪">💪</div><div class="chip" data-v="🏋️">🏋️</div>
+        <div class="chip" data-v="🦵">🦵</div><div class="chip" data-v="🔥">🔥</div>
+        <div class="chip" data-v="⚡">⚡</div><div class="chip" data-v="🎯">🎯</div>
+        <div class="chip" data-v="🧠">🧠</div><div class="chip" data-v="💥">💥</div>
+      </div>
+    </div>
+    <div class="form-group"><label class="label">テーマカラー</label>
+      <div class="chips" id="mn-colors">
+        <div class="chip on" data-v="#ef5350" style="background:#ef5350;color:#fff;border-color:#ef5350;">赤</div>
+        <div class="chip" data-v="#29b6f6" style="background:#29b6f6;color:#fff;border-color:#29b6f6;">青</div>
+        <div class="chip" data-v="#00e676" style="background:#00e676;color:#000;border-color:#00e676;">緑</div>
+        <div class="chip" data-v="#ffd740" style="background:#ffd740;color:#000;border-color:#ffd740;">黄</div>
+        <div class="chip" data-v="#ce93d8" style="background:#ce93d8;color:#000;border-color:#ce93d8;">紫</div>
+        <div class="chip" data-v="#ff9800" style="background:#ff9800;color:#000;border-color:#ff9800;">橙</div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="label">種目リスト</label>
+      <div id="mn-exlist" style="margin-bottom:8px;"></div>
+      <button class="btn btn-secondary btn-sm" id="mn-add-ex-btn" onclick="openMnAddEx()">＋ 種目を追加</button>
+      <div id="mn-add-ex-form" style="display:none;margin-top:10px;background:var(--s2);border-radius:var(--r-sm);padding:12px;">
+        <div class="chips" id="mn-part-chips" style="margin-bottom:10px;"></div>
+        <div id="mn-ex-candidates" style="margin-bottom:10px;"></div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px;font-weight:700;letter-spacing:.4px;">カスタム種目</div>
+        <div style="display:flex;gap:6px;">
+          <input id="mn-ex-name" class="field" placeholder="種目名を直接入力" list="mn-ex-suggest" style="flex:1;">
+          <button class="btn btn-primary btn-sm" onclick="confirmMnAddEx()" style="white-space:nowrap;">追加</button>
+        </div>
+        <datalist id="mn-ex-suggest"></datalist>
+        <button class="btn btn-ghost" style="margin-top:8px;width:100%;color:var(--muted);" onclick="closeMnAddEx()">閉じる</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px;">
+      <button class="btn btn-secondary" style="flex:1;" onclick="closeM('m-editmenu')">キャンセル</button>
+      <button class="btn btn-primary" style="flex:1;" onclick="saveMenu()">保存</button>
+    </div>
+    <div id="mn-delete-wrap" style="margin-top:8px;display:none;">
+      <button class="btn btn-danger" onclick="deleteMenu()">このメニューを削除</button>
+    </div>
+  </div>
+</div></div>
+
+<!-- Start Workout / Activity -->
+<div id="m-start" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">アクティビティ開始</span><button class="btn btn-ghost" onclick="closeM('m-start')">閉じる</button></div>
+  <div class="sheet-body">
+    <div style="margin-bottom:4px;"><label class="label">種類を選択</label>
+    <div class="act-chips">
+      <div class="act-chip on" data-act="strength" id="act-strength" onclick="setActType('strength')">
+        <div class="act-icon">💪</div><div class="act-label">筋トレ</div>
+      </div>
+      <div class="act-chip" data-act="running" id="act-running" onclick="setActType('running')">
+        <div class="act-icon">🏃</div><div class="act-label">ランニング</div>
+      </div>
+      <div class="act-chip" data-act="stretching" id="act-stretching" onclick="setActType('stretching')">
+        <div class="act-icon">🧘</div><div class="act-label">ストレッチ</div>
+      </div>
+    </div></div>
+    <!-- Strength section -->
+    <div id="start-strength-sec">
+      <div class="form-group"><label class="label">メニューを選択（任意）</label>
+        <select id="start-menu-sel" class="field"></select>
+      </div>
+    </div>
+    <!-- Running section -->
+    <div id="start-running-sec" style="display:none;">
+      <div class="form-row">
+        <div class="form-group"><label class="label">距離 (km)</label><input id="run-dist" class="field" type="number" step="0.1" min="0" placeholder="5.0"></div>
+        <div class="form-group"><label class="label">時間 (分)</label><input id="run-time" class="field" type="number" min="0" placeholder="30"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="label">消費カロリー (kcal)</label><input id="run-kcal" class="field" type="number" min="0" placeholder="300"></div>
+        <div class="form-group"><label class="label">メモ</label><input id="run-note" class="field" placeholder="コース、体感など"></div>
+      </div>
+    </div>
+    <!-- Stretching section -->
+    <div id="start-stretch-sec" style="display:none;">
+      <div class="form-row">
+        <div class="form-group"><label class="label">時間 (分)</label><input id="str-time" class="field" type="number" min="0" placeholder="20"></div>
+        <div class="form-group"><label class="label">消費カロリー (kcal)</label><input id="str-kcal" class="field" type="number" min="0" placeholder="100"></div>
+      </div>
+      <div class="form-group"><label class="label">部位・内容</label><input id="str-areas" class="field" placeholder="例: 脚・股関節・肩"></div>
+      <div class="form-group"><label class="label">メモ</label><input id="str-note" class="field" placeholder="種類、気づきなど"></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:6px;">
+      <button class="btn btn-secondary" style="flex:1;" onclick="closeM('m-start')">キャンセル</button>
+      <button class="btn btn-primary" style="flex:1;" id="start-go-btn" onclick="beginActivity()">開始</button>
+    </div>
+  </div>
+</div></div>
+
+<!-- Body Metrics Log -->
+<div id="m-body-log" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">📊 体組成を記録</span><button class="btn btn-ghost" onclick="closeM('m-body-log')">閉じる</button></div>
+  <div class="sheet-body">
+    <div class="form-row">
+      <div class="form-group"><label class="label">体重 (kg)</label><input id="bm-weight" class="field" type="number" step="0.1" min="30" max="200" placeholder="70.0"></div>
+      <div class="form-group"><label class="label">身長 (cm)</label><input id="bm-height" class="field" type="number" min="100" max="220" placeholder="170"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="label">体脂肪率 (%)</label><input id="bm-fat" class="field" type="number" step="0.1" min="1" max="60" placeholder="20.0"></div>
+      <div class="form-group"><label class="label">筋肉量 (kg)</label><input id="bm-muscle" class="field" type="number" step="0.1" min="10" max="80" placeholder="28.0"></div>
+    </div>
+    <button class="btn btn-primary" onclick="saveBodyMetric()">記録する</button>
+  </div>
+</div></div>
+
+<!-- Intake Calories Log -->
+<div id="m-intake-log" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">🍽 摂取カロリーを記録</span><button class="btn btn-ghost" onclick="closeM('m-intake-log')">閉じる</button></div>
+  <div class="sheet-body">
+    <div class="form-group">
+      <label class="label">摂取カロリー (kcal)　<span style="font-weight:400;color:var(--muted);">今日の合計</span></label>
+      <input id="intake-kcal" class="field" type="number" min="0" placeholder="2000" style="font-size:20px;text-align:center;">
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:14px;text-align:center;" id="intake-target-hint"></div>
+    <button class="btn btn-primary" onclick="saveIntakeCalories()">記録する</button>
+  </div>
+</div></div>
+
+<!-- Body Goals -->
+<div id="m-body-goals" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">🎯 目標設定</span><button class="btn btn-ghost" onclick="closeM('m-body-goals')">閉じる</button></div>
+  <div class="sheet-body">
+    <div class="form-group"><label class="label">性別</label>
+      <div class="chips" id="goal-sex-chips">
+        <div class="chip on" data-v="male">男性</div>
+        <div class="chip" data-v="female">女性</div>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="label">年齢</label><input id="goal-age" class="field" type="number" min="10" max="100" placeholder="30"></div>
+      <div class="form-group"><label class="label">目標</label>
+        <select id="goal-type" class="field">
+          <option value="muscle">筋肉増量</option>
+          <option value="fat">脂肪減量</option>
+          <option value="maintain">現状維持</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="label">活動レベル</label>
+        <select id="goal-activity" class="field">
+          <option value="1.2">低（デスクワーク中心）</option>
+          <option value="1.375">軽（週1-3回運動）</option>
+          <option value="1.55" selected>中（週3-5回運動）</option>
+          <option value="1.725">高（週6-7回運動）</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="label">目標体重 (kg)</label><input id="goal-weight" class="field" type="number" step="0.1" placeholder="65.0"></div>
+      <div class="form-group"><label class="label">目標体脂肪率 (%)</label><input id="goal-fat" class="field" type="number" step="0.1" placeholder="15.0"></div>
+    </div>
+    <div class="form-group"><label class="label">目標期限</label>
+      <div class="chips" id="goal-deadline-chips">
+        <div class="chip" data-v="1">1ヶ月</div>
+        <div class="chip" data-v="2">2ヶ月</div>
+        <div class="chip on" data-v="3">3ヶ月</div>
+        <div class="chip" data-v="6">6ヶ月</div>
+        <div class="chip" data-v="12">1年</div>
+      </div>
+    </div>
+    <button class="btn btn-primary" onclick="saveBodyGoals()">目標を保存</button>
+  </div>
+</div></div>
+
+<!-- Share Modal -->
+<div id="m-share" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">📸 インスタにシェア</span><button class="btn btn-ghost" onclick="closeM('m-share')">閉じる</button></div>
+  <div class="sheet-body" style="text-align:center;">
+    <canvas id="share-canvas" style="max-width:100%;border-radius:12px;margin-bottom:14px;display:block;"></canvas>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-secondary" style="flex:1;" onclick="downloadShareImg()">💾 画像保存</button>
+      <button class="btn btn-primary" style="flex:1;" onclick="shareImg()">📤 シェア</button>
+    </div>
+    <p style="font-size:11px;color:var(--muted);margin-top:10px;">画像を保存してInstagramに投稿できます</p>
+  </div>
+</div></div>
+
+<!-- Standalone Timer -->
+<div id="m-timer" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">⏱️ インターバルタイマー</span><button class="btn btn-ghost" onclick="closeM('m-timer')">閉じる</button></div>
+  <div class="sheet-body" id="timer-sheet-body"></div>
+</div></div>
+
+<!-- Delete Confirm -->
+<div id="m-del" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">削除の確認</span></div>
+  <div class="sheet-body">
+    <p id="del-msg" style="color:var(--muted);font-size:14px;margin-bottom:18px;"></p>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-secondary" style="flex:1;" onclick="closeM('m-del')">キャンセル</button>
+      <button class="btn btn-danger" style="flex:1;" id="del-confirm-btn">削除する</button>
+    </div>
+  </div>
+</div></div>
+
+<div id="toasts"></div>
+
+<script>
+// ═══════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════
+const PART_COLOR = {chest:'#ef5350',back:'#29b6f6',legs:'#00e676',shoulders:'#ffd740',arms:'#ce93d8',core:'#ff9800',full:'#78909c',running:'#00bcd4',stretching:'#ab47bc'};
+const PART_NAME  = {chest:'胸',back:'背中',legs:'脚',shoulders:'肩',arms:'腕',core:'体幹',full:'全身',running:'ランニング',stretching:'ストレッチ'};
+const PART_CLASS = {chest:'part-chest',back:'part-back',legs:'part-legs',shoulders:'part-shoulders',arms:'part-arms',core:'part-core',full:'part-full',running:'part-running',stretching:'part-stretching'};
+const PART_BADGE = {chest:'part-badge-chest',back:'part-badge-back',legs:'part-badge-legs',shoulders:'part-badge-shoulders',arms:'part-badge-arms',core:'part-badge-core',full:'part-badge-full',running:'part-badge-running',stretching:'part-badge-stretching'};
+const VOL_SIZE   = [[0,'vol-xs'],[1500,'vol-s'],[4000,'vol-m'],[8000,'vol-l'],[14000,'vol-xl']];
+const KNOWN_EX   = [
+  // 胸
+  ['ベンチプレス','chest'],['インクラインベンチプレス','chest'],['ダンベルフライ','chest'],['ダンベルプレス','chest'],
+  ['ペックフライ','chest'],['チェストプレス','chest'],['ケーブルクロス','chest'],['ケーブルクロスオーバー','chest'],
+  ['スミスマシン・インクラインベンチプレス','chest'],['ディップス','chest'],
+  // 背中
+  ['デッドリフト','back'],['ラットプルダウン','back'],['プーリーロー','back'],['シーテッドロウ','back'],
+  ['ベントオーバーロー','back'],['バーベルロウ','back'],['チンニング（懸垂）','back'],['懸垂','back'],['チンアップ','back'],
+  // 脚
+  ['スクワット','legs'],['スミスマシン・バーベルスクワット','legs'],['レッグプレス','legs'],
+  ['レッグカール','legs'],['レッグエクステンション','legs'],['カーフレイズ','legs'],['ルーマニアンデッドリフト','legs'],
+  // 肩
+  ['ショルダープレス','shoulders'],['ダンベルショルダープレス','shoulders'],['サイドレイズ','shoulders'],
+  ['ラテラルレイズ','shoulders'],['フロントレイズ','shoulders'],['リアレイズ','shoulders'],
+  ['ケーブルフェイスプル','shoulders'],['フェイスプル','shoulders'],
+  // 腕
+  ['バーベルカール','arms'],['アームカール','arms'],['ダンベルカール','arms'],['ハンマーカール','arms'],
+  ['ケーブルプレスダウン','arms'],['トライセプスプッシュダウン','arms'],['スカルクラッシャー','arms'],
+  ['アンダーグリップチンニング','arms'],
+  // 体幹
+  ['プランク','core'],['上体起こし','core'],['クランチ','core'],['レッグレイズ','core'],['ロシアンツイスト','core'],
+];
+
+// ═══════════════════════════════════════════════
+// STATE & PERSISTENCE
+// ═══════════════════════════════════════════════
+const LS = {
+  get:(k,d)=>{try{const v=localStorage.getItem('fl_'+k);return v?JSON.parse(v):d;}catch{return d;}},
+  set:(k,v)=>{try{localStorage.setItem('fl_'+k,JSON.stringify(v));}catch{}}
+};
+
+let workouts    = LS.get('workouts', []);
+let menus       = LS.get('menus', []);
+let settings    = LS.get('settings', {theme:'dark', intervalDur:90});
+let bodyMetrics = LS.get('bodyMetrics', []); // [{id,date,weight,height,bodyFat,muscleMass}]
+let bodyGoals   = LS.get('bodyGoals', {sex:'male',age:30,goal:'muscle',activity:1.55}); // goal settings
+let session     = null;
+
+function saveWorkouts()   { LS.set('workouts', workouts); }
+function saveMenus()      { LS.set('menus', menus); }
+function saveSettings()   { LS.set('settings', settings); }
+function saveBodyMetrics(){ LS.set('bodyMetrics', bodyMetrics); }
+function _persistBodyGoals(){ LS.set('bodyGoals', bodyGoals); }
+
+// ─── seed default menus (no demo workout data) ───
+if (menus.length === 0) {
+  menus = [
+    {id:'m1',name:'Push Day',  icon:'💪',color:'#ef5350', exercises:[{name:'ベンチプレス',part:'chest'},{name:'インクラインベンチプレス',part:'chest'},{name:'ショルダープレス',part:'shoulders'},{name:'ラテラルレイズ',part:'shoulders'},{name:'トライセプスプッシュダウン',part:'arms'}]},
+    {id:'m2',name:'Pull Day',  icon:'🏋️',color:'#29b6f6', exercises:[{name:'デッドリフト',part:'back'},{name:'ラットプルダウン',part:'back'},{name:'シーテッドロウ',part:'back'},{name:'バーベルカール',part:'arms'},{name:'ハンマーカール',part:'arms'}]},
+    {id:'m3',name:'Leg Day',   icon:'🦵',color:'#00e676', exercises:[{name:'スクワット',part:'legs'},{name:'レッグプレス',part:'legs'},{name:'レッグカール',part:'legs'},{name:'カーフレイズ',part:'legs'}]},
+    {id:'m4',name:'肩・腕の日',icon:'🎯',color:'#ffd740', exercises:[{name:'ショルダープレス',part:'shoulders'},{name:'ラテラルレイズ',part:'shoulders'},{name:'バーベルカール',part:'arms'},{name:'スカルクラッシャー',part:'arms'}]},
+  ];
+  saveMenus();
+}
+
+// ═══════════════════════════════════════════════
+// UTILS
+// ═══════════════════════════════════════════════
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function today(){ return new Date().toISOString().slice(0,10); }
+
+function calcVol(exercises){
+  if(!exercises||!exercises.length) return 0;
+  return exercises.reduce((s,ex)=>s+(ex.sets||[]).reduce((ss,st)=>ss+(st.weight||0)*(st.reps||0),0),0);
+}
+function calc1RM(w,r){ return r<=0?0:r===1?w:Math.round(w*(1+r/30)); }
+function bestRM(exercises){
+  let best=0;
+  (exercises||[]).forEach(ex=>(ex.sets||[]).forEach(st=>{const rm=calc1RM(st.weight||0,st.reps||0);if(rm>best)best=rm;}));
+  return best;
+}
+function dominantPart(exercises){
+  if(!exercises||!exercises.length) return 'full';
+  const v={};
+  exercises.forEach(ex=>{
+    const vol=(ex.sets||[]).reduce((s,st)=>s+(st.weight||0)*(st.reps||0),0);
+    v[ex.part]=(v[ex.part]||0)+vol;
+  });
+  return Object.entries(v).sort((a,b)=>b[1]-a[1])[0]?.[0]||'full';
+}
+function volSize(vol){
+  let sz='vol-xs';
+  for(const[thresh,cls]of VOL_SIZE){ if(vol>=thresh) sz=cls; }
+  return sz;
+}
+function fmtDate(d){
+  const dt=new Date(d+'T00:00:00');
+  return `${dt.getFullYear()}/${String(dt.getMonth()+1).padStart(2,'0')}/${String(dt.getDate()).padStart(2,'0')}`;
+}
+function fmtDur(m){ return m<60?`${m}分`:`${Math.floor(m/60)}時間${m%60?m%60+'分':''}`; }
+
+function getWorkoutMap(){
+  const m={};
+  workouts.forEach(w=>{
+    if(!m[w.date]){ m[w.date]=w; }
+    else {
+      const newV=calcVol(w.exercises||[]), curV=calcVol(m[w.date].exercises||[]);
+      if(newV>curV) m[w.date]=w;
+      // prefer strength over cardio if both on same day
+      else if(newV===0&&curV===0&&!w.type) m[w.date]=w;
+    }
+  });
+  return m;
+}
+
+// Weekly streak: counts consecutive ISO-weeks with ≥1 workout
+function calcWeeklyStreak(){
+  if(!workouts.length) return 0;
+  function isoWeek(dateStr){
+    const d=new Date(dateStr+'T00:00:00');
+    const jan4=new Date(d.getFullYear(),0,4);
+    const startOfWeek1=new Date(jan4);
+    startOfWeek1.setDate(jan4.getDate()-(jan4.getDay()||7)+1);
+    const diff=(d-startOfWeek1)/(7*86400000);
+    return d.getFullYear()*100+Math.floor(diff)+1;
+  }
+  const weeks=new Set(workouts.map(w=>isoWeek(w.date)));
+  let streak=0;
+  let cur=new Date(); cur.setHours(0,0,0,0);
+  for(let i=0;i<104;i++){
+    const wk=isoWeek(cur.toISOString().slice(0,10));
+    if(weeks.has(wk)){ streak++; cur.setDate(cur.getDate()-7); }
+    else if(i===0){ cur.setDate(cur.getDate()-7); } // allow current week grace
+    else break;
+  }
+  return streak;
+}
+
+function calcBMI(weight,height){ return height>0?Math.round(weight/((height/100)**2)*10)/10:0; }
+
+// MET-based calorie estimator
+// type: 'strength'|'running'|'stretching'
+// params: {duration(min), distance(km)}
+function estimateCalories(type, params){
+  const latest=[...bodyMetrics].sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const bw=latest?.weight||70; // fallback 70kg
+  const hrs=(params.duration||0)/60;
+  const MET={strength:5.0, running:8.0, stretching:2.5};
+  if(type==='running'&&params.distance>0){
+    // more accurate for running: weight × distance × 1.05
+    return Math.round(bw*params.distance*1.05);
+  }
+  if(hrs<=0) return null;
+  return Math.round(MET[type]*bw*hrs);
+}
+
+function renderPartStatus(){
+  const parts=['chest','back','legs','shoulders','arms','core'];
+  const lastMap={};
+  workouts.filter(w=>!w.type||w.type==='strength').forEach(w=>{
+    (w.exercises||[]).forEach(ex=>{
+      if(parts.includes(ex.part)&&(!lastMap[ex.part]||w.date>lastMap[ex.part])) lastMap[ex.part]=w.date;
+    });
+  });
+  const now=new Date(); now.setHours(0,0,0,0);
+  return `<div class="card">
+    <div class="card-title">🎯 部位別 最終トレ日</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+      ${parts.map(p=>{
+        const last=lastMap[p];
+        const days=last?Math.floor((now-new Date(last+'T00:00:00'))/86400000):null;
+        const col=days===null?'var(--dim)':days===0?'var(--green)':days<=3?'var(--yellow)':'var(--red)';
+        const label=days===null?'未記録':days===0?'今日':days===1?'昨日':days+'日前';
+        return `<div style="background:var(--s2);border-radius:var(--r-xs);padding:8px;text-align:center;">
+          <div style="width:8px;height:8px;border-radius:50%;background:${PART_COLOR[p]};margin:0 auto 4px;"></div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:2px;">${PART_NAME[p]}</div>
+          <div style="font-size:12px;font-weight:700;color:${col};">${label}</div>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+function guessPartFromName(name){
+  const norm=s=>s.toLowerCase().replace(/[・\s]/g,'');
+  const exact=KNOWN_EX.find(([n])=>n===name);
+  if(exact) return exact[1];
+  const n=norm(name);
+  const partial=KNOWN_EX.find(([kn])=>{ const k=norm(kn); return n.includes(k)||k.includes(n); });
+  return partial?partial[1]:null;
+}
+
+// ═══════════════════════════════════════════════
+// THEME
+// ═══════════════════════════════════════════════
+function applyTheme(t){
+  document.documentElement.setAttribute('data-theme',t);
+  settings.theme=t; saveSettings();
+}
+applyTheme(settings.theme||'dark');
+
+// ═══════════════════════════════════════════════
+// TOAST
+// ═══════════════════════════════════════════════
+function toast(msg, icon='✓'){
+  const c=document.getElementById('toasts');
+  const el=document.createElement('div');
+  el.className='toast-item';
+  el.innerHTML=`<span style="font-size:16px">${icon}</span><span>${msg}</span>`;
+  c.appendChild(el);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('in')));
+  setTimeout(()=>{el.classList.remove('in');setTimeout(()=>el.remove(),300);},2800);
+}
+
+// ═══════════════════════════════════════════════
+// MODALS
+// ═══════════════════════════════════════════════
+function openM(id){ document.getElementById(id).classList.add('open'); }
+function closeM(id){ document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o) o.classList.remove('open');}));
+
+// ═══════════════════════════════════════════════
+// NAVIGATION
+// ═══════════════════════════════════════════════
+let activeScreen='home';
+let chartInstances={};
+
+function goTo(s){
+  document.querySelectorAll('.screen').forEach(el=>el.classList.remove('active'));
+  document.getElementById('s-'+s).classList.add('active');
+  document.querySelectorAll('.nav-btn[data-s]').forEach(b=>b.classList.toggle('active',b.dataset.s===s));
+  activeScreen=s;
+  if(s==='home')     renderHome();
+  if(s==='history')  renderHistory();
+  if(s==='progress') renderProgress();
+  if(s==='menu')     renderMenuPage();
+}
+
+document.querySelectorAll('.nav-btn[data-s]').forEach(b=>b.addEventListener('click',()=>{
+  if(b.dataset.s==='workout') { openStartModal(); return; }
+  goTo(b.dataset.s);
+}));
+document.getElementById('fab-btn').addEventListener('click',openStartModal);
+
+// ═══════════════════════════════════════════════
+// CALENDAR
+// ═══════════════════════════════════════════════
+let calYear, calMonth;
+(()=>{ const n=new Date(); calYear=n.getFullYear(); calMonth=n.getMonth(); })();
+
+function renderCal(containerEl){
+  const wMap=getWorkoutMap();
+  const todayStr=today();
+  const months=['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+
+  const header=`<div class="cal-header">
+    <span class="cal-month">${calYear}年 ${months[calMonth]}</span>
+    <div class="cal-nav">
+      <div class="cal-nav-btn" id="cal-prev">‹</div>
+      <div class="cal-nav-btn" id="cal-next">›</div>
+    </div>
+  </div>`;
+
+  const dows=['日','月','火','水','木','金','土'];
+  let grid='<div class="cal-grid">';
+  dows.forEach(d=>grid+=`<div class="cal-dow">${d}</div>`);
+
+  const firstDow=new Date(calYear,calMonth,1).getDay();
+  const daysInM =new Date(calYear,calMonth+1,0).getDate();
+  const daysInP =new Date(calYear,calMonth,0).getDate();
+  const total=Math.ceil((firstDow+daysInM)/7)*7;
+
+  for(let i=0;i<total;i++){
+    let day,yr=calYear,mo=calMonth,other=false;
+    if(i<firstDow){ day=daysInP-firstDow+i+1; mo--; other=true; if(mo<0){mo=11;yr--;}}
+    else if(i-firstDow>=daysInM){ day=i-firstDow-daysInM+1; mo++; other=true; if(mo>11){mo=0;yr++;}}
+    else { day=i-firstDow+1; }
+
+    const ds=`${yr}-${String(mo+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const w=wMap[ds];
+    let bubble='';
+    if(w && !other){
+      let part,sz;
+      if(w.type==='running'){ part='running'; sz=w.distance>=10?'vol-l':w.distance>=5?'vol-m':'vol-s'; }
+      else if(w.type==='stretching'){ part='stretching'; sz='vol-s'; }
+      else { const vol=calcVol(w.exercises||[]); part=dominantPart(w.exercises||[]); sz=volSize(vol); }
+      bubble=`<div class="vol-bubble ${sz} ${PART_CLASS[part]}"></div>`;
+    }
+    const cls=['cal-day',ds===todayStr?'today':'',other?'other':''].filter(Boolean).join(' ');
+    grid+=`<div class="${cls}" data-date="${ds}">${bubble}<span class="cal-num">${day}</span></div>`;
+  }
+  grid+='</div>';
+
+  containerEl.innerHTML=header+grid;
+
+  containerEl.querySelector('#cal-prev').addEventListener('click',()=>{
+    calMonth--; if(calMonth<0){calMonth=11;calYear--;}
+    renderCal(containerEl);
+  });
+  containerEl.querySelector('#cal-next').addEventListener('click',()=>{
+    calMonth++; if(calMonth>11){calMonth=0;calYear++;}
+    renderCal(containerEl);
+  });
+
+  containerEl.querySelectorAll('.cal-day:not(.other)').forEach(el=>{
+    const ds=el.dataset.date;
+    const w=wMap[ds];
+    let pressTimer;
+    el.addEventListener('pointerdown',()=>{ pressTimer=setTimeout(()=>{ if(w) showDayAnalysis(ds,w); },600); });
+    el.addEventListener('pointerup',()=>clearTimeout(pressTimer));
+    el.addEventListener('pointercancel',()=>clearTimeout(pressTimer));
+    el.addEventListener('click',()=>{ clearTimeout(pressTimer); if(w) showDayDetail(ds,w); });
+  });
+}
+
+function showDayDetail(ds,w){
+  document.getElementById('dd-title').textContent=fmtDate(ds);
+  let html='';
+
+  if(w.type==='running'){
+    const pace=w.distance&&w.duration?Math.round(w.duration/w.distance*10)/10:0;
+    // Muscle map: running targets legs + core
+    html=`<div style="max-width:300px;margin:0 auto 14px;">${muscleMapSVG(['legs','core'])}</div>`;
+    html+=`<div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
+      <div class="a-box" style="flex:1;min-width:90px;"><div class="a-label">距離</div><div class="a-val" style="color:#00bcd4;">${w.distance||0}km</div></div>
+      <div class="a-box" style="flex:1;min-width:90px;"><div class="a-label">時間</div><div class="a-val">${fmtDur(w.duration||0)}</div></div>
+      <div class="a-box" style="flex:1;min-width:90px;"><div class="a-label">ペース</div><div class="a-val">${pace?pace+'分/km':'—'}</div></div>
+    </div>`;
+    if(w.note) html+=`<div style="background:var(--s2);border-radius:var(--r-xs);padding:10px;font-size:13px;color:var(--muted);">📝 ${w.note}</div>`;
+
+  } else if(w.type==='stretching'){
+    html=`<div style="max-width:300px;margin:0 auto 14px;">${muscleMapSVG(['full'])}</div>`;
+    html+=`<div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
+      <div class="a-box" style="flex:1;min-width:120px;"><div class="a-label">時間</div><div class="a-val" style="color:#ab47bc;">${fmtDur(w.duration||0)}</div></div>
+      <div class="a-box" style="flex:1;min-width:120px;"><div class="a-label">部位</div><div class="a-val" style="font-size:15px;">${w.areas||'全身'}</div></div>
+    </div>`;
+    if(w.note) html+=`<div style="background:var(--s2);border-radius:var(--r-xs);padding:10px;font-size:13px;color:var(--muted);">📝 ${w.note}</div>`;
+
+  } else {
+    const vol=calcVol(w.exercises||[]);
+    const activeParts=[...new Set((w.exercises||[]).map(ex=>ex.part).filter(p=>PART_COLOR[p]))];
+    // Muscle map
+    html=`<div style="max-width:300px;margin:0 auto 14px;">${muscleMapSVG(activeParts)}</div>`;
+    html+=`<div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
+      <div class="a-box" style="flex:1;min-width:100px;"><div class="a-label">総ボリューム</div><div class="a-val">${vol>=1000?(vol/1000).toFixed(1)+'t':vol+'kg'}</div></div>
+      <div class="a-box" style="flex:1;min-width:100px;"><div class="a-label">時間</div><div class="a-val">${fmtDur(w.duration||0)}</div></div>
+      <div class="a-box" style="flex:1;min-width:100px;"><div class="a-label">種目数</div><div class="a-val">${(w.exercises||[]).length}</div></div>
+      ${w.avgWorkSec!=null?`<div class="a-box" style="flex:1;min-width:100px;"><div class="a-label">平均実働</div><div class="a-val">${w.avgWorkSec}秒</div></div>`:''}
+      ${w.avgRestSec!=null?`<div class="a-box" style="flex:1;min-width:100px;"><div class="a-label">平均休憩</div><div class="a-val">${w.avgRestSec}秒</div></div>`:''}
+    </div>`;
+    (w.exercises||[]).forEach(ex=>{
+      const exVol=(ex.sets||[]).reduce((s,st)=>s+(st.weight||0)*(st.reps||0),0);
+      const _rms=(ex.sets||[]).map(st=>calc1RM(st.weight||0,st.reps||0));
+      const best1rm=_rms.length?Math.max(..._rms):0;
+      html+=`<div style="background:var(--s2);border-radius:var(--r-xs);padding:11px;margin-bottom:8px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
+          <span style="font-weight:700;font-size:14px;">${ex.name}</span>
+          <span class="badge ${PART_BADGE[ex.part]||''}">${PART_NAME[ex.part]||ex.part}</span>
+        </div>
+        ${(ex.sets||[]).map((st,i)=>`<div style="font-size:12px;color:var(--muted);display:flex;gap:12px;padding:2px 0;">
+          <span style="color:var(--dim);width:36px;">Set${i+1}</span>
+          <span style="color:var(--text);font-weight:600;">${st.weight}kg × ${st.reps}rep</span>
+        </div>`).join('')}
+        <div style="font-size:11px;color:var(--dim);margin-top:5px;">Vol: ${exVol.toLocaleString()}kg · 推定1RM: ${best1rm}kg</div>
+      </div>`;
+    });
+    if(w.note) html+=`<div style="background:var(--s2);border-radius:var(--r-xs);padding:10px;font-size:13px;color:var(--muted);">📝 ${w.note}</div>`;
+  }
+
+  html+=`<button class="btn btn-secondary" style="margin-top:12px;gap:7px;" onclick="openShareModal('${w.id||ds}')">📸 インスタにシェア</button>`;
+  document.getElementById('dd-body').innerHTML=html;
+  openM('m-daydetail');
+}
+
+function showDayAnalysis(ds,w){
+  if(w.type==='running'||w.type==='stretching'){ showDayDetail(ds,w); return; }
+  const vol=calcVol(w.exercises||[]);
+  const part=dominantPart(w.exercises||[]);
+  const strengthWs=workouts.filter(wk=>!wk.type||wk.type==='strength');
+  const allVols=strengthWs.map(wk=>calcVol(wk.exercises||[]));
+  const maxVol=allVols.length?Math.max(...allVols):0;
+  const isMax=vol>0&&vol>=maxVol;
+
+  const samePart=[...strengthWs].filter(wk=>wk.date<ds&&dominantPart(wk.exercises||[])===part).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const prevPartVol=samePart?calcVol(samePart.exercises||[]):null;
+
+  const d=new Date(ds+'T00:00:00');
+  const prevWeekDs=new Date(d); prevWeekDs.setDate(d.getDate()-7);
+  const prevMonDs =new Date(d); prevMonDs.setMonth(d.getMonth()-1);
+  const pw=strengthWs.find(wk=>wk.date===prevWeekDs.toISOString().slice(0,10));
+  const pm=strengthWs.find(wk=>wk.date===prevMonDs.toISOString().slice(0,10));
+
+  const diff=(cur,prev)=>{
+    if(prev==null) return `<span class="up">初回</span>`;
+    if(prev===0) return cur>0?`<span class="up">↑</span>`:`<span style="color:var(--dim);">—</span>`;
+    const p=Math.round((cur-prev)/prev*100);
+    return p>=0?`<span class="up">+${p}%</span>`:`<span class="dn">${p}%</span>`;
+  };
+
+  document.getElementById('da-body').innerHTML=`
+    <div style="font-size:14px;font-weight:700;margin-bottom:12px;">${fmtDate(ds)}</div>
+    <div class="analysis-grid">
+      <div class="a-box" style="grid-column:span 2;">
+        <div class="a-label">過去最高ボリューム</div>
+        <div class="a-val" style="color:${isMax?'var(--green)':'var(--text)'};">${isMax?'🏆 達成！':vol.toLocaleString()+'kg / '+maxVol.toLocaleString()+'kg'}</div>
+      </div>
+      <div class="a-box">
+        <div class="a-label">前回${PART_NAME[part]}比</div>
+        <div class="a-val">${diff(vol,prevPartVol)}</div>
+        <div class="a-change" style="color:var(--dim)">${prevPartVol?prevPartVol.toLocaleString()+'→':'—'}${vol.toLocaleString()}kg</div>
+      </div>
+      <div class="a-box">
+        <div class="a-label">前週比</div>
+        <div class="a-val">${diff(vol,pw?calcVol(pw.exercises):null)}</div>
+      </div>
+      <div class="a-box">
+        <div class="a-label">前月比</div>
+        <div class="a-val">${diff(vol,pm?calcVol(pm.exercises):null)}</div>
+      </div>
+      <div class="a-box">
+        <div class="a-label">このセッション</div>
+        <div class="a-val" style="font-size:14px;">${w.exercises.length}種目·${fmtDur(w.duration||0)}</div>
+      </div>
+    </div>
+  `;
+  openM('m-dayanalysis');
+}
+
+// ═══════════════════════════════════════════════
+// HOME SCREEN
+// ═══════════════════════════════════════════════
+function renderHome(){
+  const el=document.getElementById('s-home');
+  const wMap=getWorkoutMap();
+  const now=new Date(); const todayStr=today();
+
+  // weekly streak
+  const streak=calcWeeklyStreak();
+  const flames=Math.min(streak,7);
+
+  // monthly stats
+  const monthW=workouts.filter(w=>{ const d=new Date(w.date+'T00:00:00'); return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth(); });
+  const monthVol=monthW.reduce((s,w)=>s+calcVol(w.exercises||[]),0);
+  const totalVol=workouts.reduce((s,w)=>s+calcVol(w.exercises||[]),0);
+
+  // PRs
+  const prMap={};
+  workouts.forEach(w=>(w.exercises||[]).forEach(ex=>(ex.sets||[]).forEach(st=>{
+    const rm=calc1RM(st.weight||0,st.reps||0);
+    const prev=prMap[ex.name];
+    prMap[ex.name]={
+      rm: prev?Math.max(prev.rm,rm):rm,
+      w: rm>(prev?.rm||0)?st.weight:(prev?.w||st.weight),
+      r: rm>(prev?.rm||0)?st.reps:(prev?.r||st.reps),
+      date: rm>(prev?.rm||0)?w.date:(prev?.date||w.date),
+      part: ex.part,
+      maxW: Math.max(st.weight||0, prev?.maxW||0)
+    };
+  })));
+  const prs=Object.entries(prMap).sort((a,b)=>b[1].rm-a[1].rm).slice(0,5);
+
+  // recent
+  const recent=[...workouts].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
+
+  // today workout
+  const todayW=wMap[todayStr];
+
+  let html=`<div class="screen-header">
+    <h1>FitLog</h1>
+    <div class="header-actions">
+      <div class="icon-btn" id="home-theme-btn" title="テーマ切替">${settings.theme==='dark'?'🌙':'☀️'}</div>
+      <div class="icon-btn" id="home-notify-btn" title="通知設定">${settings.notifyEnabled?'🔔':'🔕'}</div>
+      <div class="icon-btn" id="home-timer-btn" title="タイマー">⏱️</div>
+    </div>
+  </div>
+  <div class="pad">
+
+  <!-- Streak -->
+  <div class="streak-card">
+    <div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:2px;">連続トレーニング</div>
+      <div class="streak-num">${streak}<span style="font-size:22px;font-weight:400;"> 週</span></div>
+      <div class="streak-flames">${Array.from({length:7},(_,i)=>`<span class="flame${i<flames?' lit':''}">${i<flames?'🔥':'🔥'}</span>`).join('')}</div>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:11px;color:var(--muted);">今月のトレーニング</div>
+      <div style="font-size:36px;font-weight:900;color:var(--green);letter-spacing:-2px;">${monthW.length}<span style="font-size:16px;font-weight:400;"> 日</span></div>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-grid">
+    <div class="stat-box"><div class="stat-val">${monthVol>=1000?(monthVol/1000).toFixed(1)+'t':monthVol+'kg'}</div><div class="stat-lbl">今月ボリューム</div></div>
+    <div class="stat-box"><div class="stat-val">${workouts.length}</div><div class="stat-lbl">総セッション</div></div>
+    <div class="stat-box"><div class="stat-val">${totalVol>=1000?(totalVol/1000).toFixed(1)+'t':totalVol+'kg'}</div><div class="stat-lbl">累計ボリューム</div></div>
+  </div>
+
+  <!-- Part status -->
+  ${renderPartStatus()}
+
+  <!-- Calendar -->
+  <div class="card" id="home-cal-wrap"></div>
+
+  <!-- Today -->
+  <div class="today-card">
+    <div style="font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.5px;text-transform:uppercase;margin-bottom:8px;">今日のトレーニング</div>
+    ${todayW ? renderTodayDone(todayW) : renderTodayEmpty()}
+  </div>
+
+  <!-- PR -->
+  <div class="card">
+    <div class="card-title">🏆 自己ベスト（推定1RM）</div>
+    ${prs.length===0?`<div class="empty"><div class="empty-icon">🏆</div>まだ記録がありません</div>`:
+    prs.map(([name,pr])=>`<div class="pr-item">
+      <div>
+        <div class="pr-name">${name}</div>
+        <div class="pr-sub">${pr.w}kg×${pr.r}rep · ${fmtDate(pr.date)}</div>
+        ${pr.maxW&&pr.maxW!==pr.w?`<div class="pr-sub" style="color:var(--blue);">最大重量: ${pr.maxW}kg</div>`:''}
+      </div>
+      <div style="text-align:right;"><div class="pr-val">${pr.rm}kg</div><div class="pr-sub">推定1RM</div></div>
+    </div>`).join('')}
+  </div>
+
+  <!-- Recent -->
+  <div class="card">
+    <div class="card-title">📋 最近のトレーニング</div>
+    ${recent.length===0?`<div class="empty"><div class="empty-icon">📋</div>まだ記録がありません</div>`:
+    recent.map(w=>histItemHtml(w)).join('')}
+  </div>
+
+  </div>`;
+  el.innerHTML=html;
+
+  // cal
+  renderCal(el.querySelector('#home-cal-wrap'));
+
+  // event: theme
+  el.querySelector('#home-theme-btn').addEventListener('click',()=>{
+    const t=settings.theme==='dark'?'light':'dark';
+    applyTheme(t);
+    renderHome();
+  });
+  // event: notify
+  el.querySelector('#home-notify-btn').addEventListener('click',toggleNotification);
+  // event: timer
+  el.querySelector('#home-timer-btn').addEventListener('click',openStandaloneTimer);
+
+  // history item clicks
+  el.querySelectorAll('.hist-item[data-date]').forEach(item=>{
+    const ds=item.dataset.date;
+    const wid=item.dataset.wid;
+    const w=wid?workouts.find(wk=>wk.id===wid):workouts.find(wk=>wk.date===ds);
+    if(w) item.addEventListener('click',()=>showDayDetail(ds,w));
+  });
+}
+
+function renderTodayDone(w){
+  if(w.type==='running'){
+    return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+      <span style="font-size:13px;font-weight:700;color:#00bcd4;">✅ ランニング完了</span>
+      <span style="font-size:13px;font-weight:800;color:#00bcd4;">${w.distance||0}km</span>
+    </div>
+    <div class="today-ex-row">
+      <div class="dot8" style="background:#00bcd4;"></div>
+      <span style="font-size:13px;font-weight:600;flex:1;">🏃 ランニング</span>
+      <span style="font-size:11px;color:var(--muted);">${fmtDur(w.duration||0)}</span>
+    </div>`;
+  }
+  if(w.type==='stretching'){
+    return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+      <span style="font-size:13px;font-weight:700;color:#ab47bc;">✅ ストレッチ完了</span>
+      <span style="font-size:13px;font-weight:800;color:#ab47bc;">${fmtDur(w.duration||0)}</span>
+    </div>
+    <div class="today-ex-row">
+      <div class="dot8" style="background:#ab47bc;"></div>
+      <span style="font-size:13px;font-weight:600;flex:1;">🧘 ${w.areas||'ストレッチ'}</span>
+      <span style="font-size:11px;color:var(--muted);">${fmtDur(w.duration||0)}</span>
+    </div>`;
+  }
+  const vol=calcVol(w.exercises||[]);
+  const part=dominantPart(w.exercises||[]);
+  return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+    <span style="font-size:13px;font-weight:700;color:var(--green);">✅ 本日完了</span>
+    <span style="font-size:13px;font-weight:800;color:var(--green);">${vol.toLocaleString()}kg</span>
+  </div>
+  ${(w.exercises||[]).map(ex=>`<div class="today-ex-row">
+    <div class="dot8" style="background:${PART_COLOR[ex.part]||'#78909c'};"></div>
+    <span style="font-size:13px;font-weight:600;flex:1;">${ex.name}</span>
+    <span style="font-size:11px;color:var(--muted);">${(ex.sets||[]).length}set</span>
+  </div>`).join('')}`;
+}
+
+function renderTodayEmpty(){
+  const todayDow=new Date().getDay();
+  // suggest menu by pattern
+  const recentMenuIds=workouts.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6).map(w=>w.menuId).filter(Boolean);
+  return `<div style="text-align:center;padding:16px 0;">
+    <div style="font-size:32px;margin-bottom:6px;">💪</div>
+    <div style="font-weight:700;margin-bottom:2px;">今日はまだ記録がありません</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">ボタンから記録を開始しましょう</div>
+    <button class="btn btn-primary btn-sm" id="today-start-btn">トレーニングを開始</button>
+  </div>`;
+}
+
+function histItemHtml(w){
+  if(w.type==='running'){
+    return `<div class="hist-item" data-date="${w.date}" data-wid="${w.id}">
+      <div class="hist-dot" style="background:rgba(0,188,212,.18);">🏃</div>
+      <div class="hist-info">
+        <div class="hist-date">${fmtDate(w.date)}</div>
+        <div class="hist-meta">${w.distance||0}km · ${fmtDur(w.duration||0)}</div>
+        <div class="hist-meta"><span class="badge part-badge-running">ランニング</span>${w.note?` · ${w.note}`:''}</div>
+      </div>
+      <div class="hist-vol" style="color:#00bcd4;">${w.distance||0}km</div>
+    </div>`;
+  }
+  if(w.type==='stretching'){
+    return `<div class="hist-item" data-date="${w.date}" data-wid="${w.id}">
+      <div class="hist-dot" style="background:rgba(171,71,188,.18);">🧘</div>
+      <div class="hist-info">
+        <div class="hist-date">${fmtDate(w.date)}</div>
+        <div class="hist-meta">${w.areas||'全身'} · ${fmtDur(w.duration||0)}</div>
+        <div class="hist-meta"><span class="badge part-badge-stretching">ストレッチ</span>${w.note?` · ${w.note}`:''}</div>
+      </div>
+      <div class="hist-vol" style="color:#ab47bc;">${fmtDur(w.duration||0)}</div>
+    </div>`;
+  }
+  const vol=calcVol(w.exercises||[]);
+  const part=dominantPart(w.exercises||[]);
+  const icon=part==='back'?'🏋️':part==='legs'?'🦵':part==='shoulders'?'🎯':part==='core'?'🔥':part==='arms'?'💪':'💪';
+  return `<div class="hist-item" data-date="${w.date}" data-wid="${w.id||''}">
+    <div class="hist-dot" style="background:${PART_COLOR[part]}22;"><span style="font-size:17px;">${icon}</span></div>
+    <div class="hist-info">
+      <div class="hist-date">${fmtDate(w.date)}</div>
+      <div class="hist-meta">${(w.exercises||[]).map(e=>e.name).join(' · ')}</div>
+      <div class="hist-meta">${fmtDur(w.duration||0)} · ${(w.exercises||[]).length}種目 <span class="badge ${PART_BADGE[part]}" style="margin-left:4px;">${PART_NAME[part]}</span></div>
+    </div>
+    <div class="hist-vol">${vol>=1000?(vol/1000).toFixed(1)+'t':vol+'kg'}</div>
+  </div>`;
+}
+
+// ═══════════════════════════════════════════════
+// HISTORY SCREEN
+// ═══════════════════════════════════════════════
+function renderHistory(){
+  const el=document.getElementById('s-history');
+  const sorted=[...workouts].sort((a,b)=>b.date.localeCompare(a.date));
+
+  const byMonth={};
+  sorted.forEach(w=>{ const m=w.date.slice(0,7); (byMonth[m]=byMonth[m]||[]).push(w); });
+
+  let html=`<div class="screen-header"><h1>トレーニング履歴</h1></div><div class="pad">`;
+
+  if(sorted.length===0){ html+=`<div class="empty" style="padding:60px 0;"><div class="empty-icon">📋</div>まだ記録がありません</div>`; }
+  else {
+    Object.entries(byMonth).forEach(([m,ws])=>{
+      const mVol=ws.reduce((s,w)=>s+calcVol(w.exercises||[]),0);
+      html+=`<div class="section-divider">${m.replace('-','年')}月 · ${ws.length}回 · ${mVol.toLocaleString()}kg</div>
+      <div class="card" style="padding:0 14px;">
+        ${ws.map(w=>histItemHtml(w)).join('')}
+      </div>`;
+    });
+  }
+  html+=`</div>`;
+  el.innerHTML=html;
+
+  el.querySelectorAll('.hist-item[data-date]').forEach(item=>{
+    const ds=item.dataset.date;
+    const wid=item.dataset.wid;
+    const w=wid?workouts.find(wk=>wk.id===wid):workouts.find(wk=>wk.date===ds);
+    if(w) item.addEventListener('click',()=>showDayDetail(ds,w));
+  });
+}
+
+// ═══════════════════════════════════════════════
+// PROGRESS / ANALYSIS SCREEN
+// ═══════════════════════════════════════════════
+let graphPeriod=30; let graphEx=''; let progressTab='graph';
+
+function renderProgress(){
+  const el=document.getElementById('s-progress');
+  el.innerHTML=`<div class="screen-header"><h1>分析</h1></div><div class="pad">
+    <div class="sub-tabs">
+      <div class="sub-tab ${progressTab==='graph'?'on':''}" id="ptab-graph">📈 トレーニング</div>
+      <div class="sub-tab ${progressTab==='body'?'on':''}" id="ptab-body">⚖️ 体組成</div>
+    </div>
+    <div id="progress-tab-content"></div>
+  </div>`;
+  el.querySelector('#ptab-graph').addEventListener('click',()=>{ progressTab='graph'; renderProgress(); });
+  el.querySelector('#ptab-body').addEventListener('click',()=>{ progressTab='body'; renderProgress(); });
+  if(progressTab==='graph') renderGraphTab(el);
+  else renderBodyTab(el);
+}
+
+function renderGraphTab(el){
+  const exNames=[...new Set(workouts.flatMap(w=>(w.exercises||[]).map(e=>e.name)))].sort();
+  document.getElementById('progress-tab-content').innerHTML=`
+    <div class="card" style="padding:12px 14px;">
+      <label class="label">種目を選択</label>
+      <select class="field" id="graph-ex-sel">
+        <option value="">全種目（総ボリューム）</option>
+        ${exNames.map(n=>`<option value="${n}"${n===graphEx?' selected':''}>${n}</option>`).join('')}
+      </select>
+    </div>
+    <div class="filter-chips" id="graph-period-chips">
+      <div class="filter-chip ${graphPeriod===7?'on':''}" data-p="7">1週間</div>
+      <div class="filter-chip ${graphPeriod===30?'on':''}" data-p="30">1か月</div>
+      <div class="filter-chip ${graphPeriod===90?'on':''}" data-p="90">3か月</div>
+      <div class="filter-chip ${graphPeriod===365?'on':''}" data-p="365">1年</div>
+    </div>
+    <div class="card"><div class="card-title">📈 使用重量推移</div><div class="chart-wrap"><canvas id="g-weight"></canvas></div></div>
+    <div class="card"><div class="card-title">📊 総ボリューム推移</div><div class="chart-wrap"><canvas id="g-vol"></canvas></div></div>
+    <div class="card"><div class="card-title">💪 推定1RM推移</div><div class="chart-wrap"><canvas id="g-1rm"></canvas></div></div>
+    <div class="card"><div class="card-title">🎯 部位別ボリューム</div><div class="chart-wrap" style="height:220px;"><canvas id="g-part"></canvas></div></div>
+    <div class="card"><div class="card-title">📐 自動分析</div><div class="analysis-grid" id="auto-analysis"></div></div>
+    <div class="card" style="border-color:rgba(239,83,80,.3);">
+      <div class="card-title" style="color:var(--red);">⚠️ データ管理</div>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">すべての記録を削除してゼロから始めます。メニューは残ります。</p>
+      <button class="btn btn-danger" id="reset-all-btn">全記録をリセット</button>
+    </div>`;
+  el.querySelector('#graph-ex-sel').addEventListener('change',e=>{ graphEx=e.target.value; buildCharts(); });
+  el.querySelectorAll('.filter-chip[data-p]').forEach(c=>c.addEventListener('click',()=>{
+    graphPeriod=parseInt(c.dataset.p);
+    el.querySelectorAll('.filter-chip[data-p]').forEach(x=>x.classList.toggle('on',x===c));
+    buildCharts();
+  }));
+  buildCharts(); renderAutoAnalysis();
+  el.querySelector('#reset-all-btn').addEventListener('click',()=>{
+    document.getElementById('del-msg').textContent='すべてのトレーニング記録を削除します。この操作は元に戻せません。';
+    document.getElementById('del-confirm-btn').onclick=()=>{
+      workouts=[]; saveWorkouts(); closeM('m-del'); goTo('home'); toast('記録をリセットしました','🗑️');
+    };
+    openM('m-del');
+  });
+}
+
+function chartColors(){
+  const dark=settings.theme!=='light';
+  return {
+    tick:  dark?'#9aaabb':'#4b5563',
+    grid:  dark?'#2e3d50':'#dde1e8',
+    legend:dark?'#9aaabb':'#4b5563',
+  };
+}
+
+function buildCharts(){
+  Object.values(chartInstances).forEach(c=>c.destroy());
+  chartInstances={};
+
+  const cc=chartColors();
+  const cutoff=new Date(); cutoff.setDate(cutoff.getDate()-graphPeriod);
+  const filtered=workouts.filter(w=>(!w.type||w.type==='strength')&&new Date(w.date+'T00:00:00')>=cutoff).sort((a,b)=>a.date.localeCompare(b.date));
+
+  const labels=filtered.map(w=>w.date.slice(5));
+  const cfg=(data,color,type='line')=>({
+    type,
+    data:{ labels, datasets:[{data,borderColor:color,backgroundColor:color+'22',fill:type==='line',tension:.4,borderWidth:2,pointRadius:3,pointBackgroundColor:color,borderRadius:type==='bar'?4:0,spanGaps:true}] },
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{grid:{color:cc.grid},ticks:{color:cc.tick,font:{size:11}}},y:{grid:{color:cc.grid},ticks:{color:cc.tick,font:{size:11}}}}}
+  });
+
+  let wData,vData,rmData;
+  if(graphEx){
+    wData  =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?Math.max(...ex.sets.map(s=>s.weight||0)):null; });
+    vData  =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?ex.sets.reduce((s,st)=>s+(st.weight||0)*(st.reps||0),0):null; });
+    rmData =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?Math.max(...ex.sets.map(s=>calc1RM(s.weight||0,s.reps||0))):null; });
+  } else {
+    wData  =filtered.map(w=>{ const ws=w.exercises.flatMap(e=>e.sets.map(s=>s.weight||0)); return ws.length?Math.max(...ws):null; });
+    vData  =filtered.map(w=>calcVol(w.exercises));
+    rmData =filtered.map(w=>bestRM(w.exercises)||null);
+  }
+
+  const cw=document.getElementById('g-weight');
+  const cv=document.getElementById('g-vol');
+  const cr=document.getElementById('g-1rm');
+  const cp=document.getElementById('g-part');
+  if(cw) chartInstances.w=new Chart(cw,cfg(wData,'#6c63ff'));
+  if(cv) chartInstances.v=new Chart(cv,{...cfg(vData,'#00e676','bar'),options:{...cfg(vData,'#00e676','bar').options}});
+  if(cr) chartInstances.r=new Chart(cr,cfg(rmData,'#ff6584'));
+
+  // part donut
+  const partV={};
+  filtered.forEach(w=>w.exercises.forEach(ex=>{
+    const v=ex.sets.reduce((s,st)=>s+(st.weight||0)*(st.reps||0),0);
+    partV[ex.part]=(partV[ex.part]||0)+v;
+  }));
+  if(cp && Object.keys(partV).length>0){
+    chartInstances.p=new Chart(cp,{
+      type:'doughnut',
+      data:{labels:Object.keys(partV).map(p=>PART_NAME[p]),datasets:[{data:Object.values(partV),backgroundColor:Object.keys(partV).map(p=>PART_COLOR[p]),borderWidth:0,hoverOffset:10}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{color:cc.legend,font:{size:12},padding:12}}}}
+    });
+  }
+}
+
+function renderAutoAnalysis(){
+  const el=document.getElementById('auto-analysis');
+  if(!el) return;
+  const now=new Date();
+  const mW=workouts.filter(w=>{ const d=new Date(w.date+'T00:00:00'); return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth(); });
+  const yW=workouts.filter(w=>new Date(w.date+'T00:00:00').getFullYear()===now.getFullYear());
+  const total=workouts.reduce((s,w)=>s+calcVol(w.exercises||[]),0);
+  const mVol=mW.reduce((s,w)=>s+calcVol(w.exercises||[]),0);
+  const yVol=yW.reduce((s,w)=>s+calcVol(w.exercises||[]),0);
+  const streak=calcWeeklyStreak();
+  el.innerHTML=[
+    ['今月ボリューム',(mVol/1000).toFixed(1)+'t','var(--green)'],
+    ['年間ボリューム',(yVol/1000).toFixed(1)+'t','var(--blue)'],
+    ['累計ボリューム',(total/1000).toFixed(1)+'t','var(--green)'],
+    ['今月トレ日数',mW.length+'日','var(--yellow)'],
+    ['連続記録',streak+'週','var(--red)'],
+    ['総セッション',workouts.length+'回','var(--purple)'],
+  ].map(([l,v,c])=>`<div class="a-box"><div class="a-label">${l}</div><div class="a-val" style="color:${c};">${v}</div></div>`).join('');
+}
+
+// ═══════════════════════════════════════════════
+// BODY METRICS SCREEN TAB
+// ═══════════════════════════════════════════════
+function renderBodyTab(el){
+  const latest=bodyMetrics.length?[...bodyMetrics].sort((a,b)=>b.date.localeCompare(a.date))[0]:null;
+  const bmi=latest?calcBMI(latest.weight,latest.height||bodyGoals.height||0):0;
+  const sex=bodyGoals.sex||'male';
+
+  // Japanese averages (30s age bracket, Ministry of Health)
+  const avg={male:{weight:72,bmi:23.6,bodyFat:19,muscleMass:54},female:{weight:54,bmi:21.9,bodyFat:28,muscleMass:36}};
+  const a=avg[sex];
+
+  function goalStatus(val,target,lowerIsBetter=false){
+    if(!val||!target) return '';
+    const diff=Math.abs(val-target)/target;
+    if(lowerIsBetter?(val<=target):(val>=target)) return 'goal-box-green';
+    if(diff<=0.1) return 'goal-box-yellow';
+    return 'goal-box-red';
+  }
+  function goalIcon(cls){ return cls==='goal-box-green'?'✅':cls==='goal-box-yellow'?'🟡':'🔴'; }
+
+  const wSt=goalStatus(latest?.weight,bodyGoals.targetWeight,true);
+  const fSt=goalStatus(latest?.bodyFat,bodyGoals.targetBodyFat,true);
+  const mSt=goalStatus(latest?.muscleMass,bodyGoals.targetMuscle,false);
+
+  // Nutrition calculation
+  const nutr=calcNutrition(latest,bodyGoals);
+  const plan=calcGoalPlan(latest,bodyGoals,nutr);
+
+  const sortedM=[...bodyMetrics].sort((a,b)=>a.date.localeCompare(b.date));
+
+  document.getElementById('progress-tab-content').innerHTML=`
+    <div style="display:flex;gap:8px;margin-bottom:12px;">
+      <button class="btn btn-primary" style="flex:1;" onclick="openM('m-body-log')">＋ 体組成を記録</button>
+      <button class="btn btn-secondary btn-sm" onclick="openIntakeLog()">🍽 カロリー</button>
+      <button class="btn btn-secondary btn-sm" onclick="openBodyGoals()">🎯 目標</button>
+    </div>
+
+    ${latest?`
+    <!-- Latest metrics -->
+    <div class="card">
+      <div class="card-title">📊 最新の記録（${fmtDate(latest.date)}）</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="${'goal-box '+(wSt||'goal-box')} metric-row" style="display:block;">
+          <div class="metric-name">体重 ${bodyGoals.targetWeight?goalIcon(wSt):''}</div>
+          <div class="metric-val">${latest.weight}<span style="font-size:14px;font-weight:400;">kg</span></div>
+          <div class="metric-vs">平均 ${a.weight}kg${bodyGoals.targetWeight?' · 目標 '+bodyGoals.targetWeight+'kg':''}</div>
+        </div>
+        <div class="goal-box metric-row" style="display:block;">
+          <div class="metric-name">BMI</div>
+          <div class="metric-val" style="color:${bmi<18.5||bmi>=25?'var(--yellow)':'var(--green)'};">${bmi}</div>
+          <div class="metric-vs">平均 ${a.bmi} · ${bmi<18.5?'低体重':bmi<25?'普通':'過体重'}</div>
+        </div>
+        ${latest.bodyFat?`<div class="${'goal-box '+(fSt||'goal-box')} metric-row" style="display:block;">
+          <div class="metric-name">体脂肪率 ${bodyGoals.targetBodyFat?goalIcon(fSt):''}</div>
+          <div class="metric-val">${latest.bodyFat}<span style="font-size:14px;font-weight:400;">%</span></div>
+          <div class="metric-vs">平均 ${a.bodyFat}%${bodyGoals.targetBodyFat?' · 目標 '+bodyGoals.targetBodyFat+'%':''}</div>
+        </div>`:''}
+        ${latest.muscleMass?`<div class="${'goal-box '+(mSt||'goal-box')} metric-row" style="display:block;">
+          <div class="metric-name">筋肉量 ${bodyGoals.targetMuscle?goalIcon(mSt):''}</div>
+          <div class="metric-val">${latest.muscleMass}<span style="font-size:14px;font-weight:400;">kg</span></div>
+          <div class="metric-vs">平均 ${a.muscleMass}kg${bodyGoals.targetMuscle?' · 目標 '+bodyGoals.targetMuscle+'kg':''}</div>
+        </div>`:''}
+      </div>
+    </div>`:`
+    <div class="card">
+      <div class="empty"><div class="empty-icon">⚖️</div>まだ体組成の記録がありません<br><span style="font-size:12px;">上のボタンから記録を始めましょう</span></div>
+    </div>`}
+
+    <!-- Goal plan -->
+    <div class="card">
+      <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>🗓 目標達成プラン</span>
+        <span style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:20px;background:${plan.urgency.color}22;color:${plan.urgency.color};">${plan.urgency.label}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <div>
+          <div style="font-size:12px;color:var(--muted);">目標期限</div>
+          <div style="font-size:18px;font-weight:700;">${plan.deadlineStr}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:12px;color:var(--muted);">残り期間</div>
+          <div style="font-size:18px;font-weight:700;color:${plan.urgency.color};">${plan.months}ヶ月</div>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:12px;padding:8px 10px;background:${plan.urgency.color}11;border-radius:8px;border-left:3px solid ${plan.urgency.color};">${plan.urgency.tip}</div>
+
+      ${plan.weightPerMonth?`
+      <div style="margin-bottom:10px;">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">⚖️ 必要な体重変化</div>
+        <div style="display:flex;justify-content:space-between;">
+          <span style="font-size:14px;">月 <strong>${plan.weightPerMonth}kg</strong></span>
+          <span style="font-size:14px;">週 <strong>${plan.weightPerWeek}kg</strong></span>
+          <span style="font-size:14px;">合計 <strong>${plan.weightTotal}kg</strong></span>
+        </div>
+      </div>`:''}
+      ${plan.fatPerMonth?`
+      <div style="margin-bottom:10px;">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">📉 必要な体脂肪変化</div>
+        <div style="font-size:14px;">月 <strong>${plan.fatPerMonth}%</strong></div>
+      </div>`:''}
+
+      <div style="margin-bottom:4px;"><div style="font-size:12px;color:var(--muted);margin-bottom:6px;">🏋️ 推奨トレーニング頻度 / 週</div>
+        <div style="display:flex;gap:8px;">
+          <div style="flex:1;text-align:center;padding:8px;background:var(--s2);border-radius:8px;">
+            <div style="font-size:20px;font-weight:700;color:var(--accent);">${plan.train.strength}</div>
+            <div style="font-size:11px;color:var(--muted);">筋トレ</div>
+          </div>
+          <div style="flex:1;text-align:center;padding:8px;background:var(--s2);border-radius:8px;">
+            <div style="font-size:20px;font-weight:700;color:#00bcd4;">${plan.train.cardio}</div>
+            <div style="font-size:11px;color:var(--muted);">有酸素</div>
+          </div>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:8px;">💡 ${plan.train.tip}</div>
+    </div>
+
+    <!-- Weight chart -->
+    ${sortedM.length>1?`<div class="card"><div class="card-title">📈 体重推移</div><div class="chart-wrap"><canvas id="g-bw"></canvas></div></div>`:''}
+
+    <!-- Nutrition -->
+    ${nutr?`<div class="card">
+      <div class="card-title">🥗 栄養・摂取目標（${bodyGoals.goal==='muscle'?'筋肉増量':bodyGoals.goal==='fat'?'脂肪減量':'現状維持'} / ${plan.months}ヶ月プラン）</div>
+      <div class="nutr-row"><span class="nutr-label">🔥 目標カロリー</span><div style="text-align:right;"><div class="nutr-val">${plan.adjustedCalories??nutr.calories} kcal</div><div class="nutr-sub">${plan.calorieShift!=null?(plan.calorieShift>=0?'+':'')+plan.calorieShift+'kcal/日 調整済み · ':''} 基礎代謝${nutr.bmr}kcal</div></div></div>
+      <div class="nutr-row"><span class="nutr-label">🥩 タンパク質</span><div style="text-align:right;"><div class="nutr-val">${nutr.protein}g</div><div class="nutr-sub">${nutr.proteinPerKg}g/kg × ${nutr.weightUsed}kg</div></div></div>
+      <div class="nutr-row"><span class="nutr-label">🍚 炭水化物</span><div style="text-align:right;"><div class="nutr-val">${nutr.carbs}g</div><div class="nutr-sub">総カロリーの${nutr.carbsPct}%</div></div></div>
+      <div class="nutr-row"><span class="nutr-label">🥑 脂質</span><div style="text-align:right;"><div class="nutr-val">${nutr.fat}g</div><div class="nutr-sub">総カロリーの${nutr.fatPct}%</div></div></div>
+      <p style="font-size:11px;color:var(--dim);margin-top:10px;">※ 目安値です。個人差があります。詳細は専門家にご相談ください。</p>
+    </div>`:'<div class="card"><div style="font-size:13px;color:var(--muted);text-align:center;padding:12px;">体重・目標を記録すると栄養摂取目標が表示されます</div></div>'}
+
+    <!-- Calorie chart -->
+    <div class="card" id="calorie-chart-card"><div class="card-title">🔥 消費カロリー推移</div><div class="chart-wrap"><canvas id="g-kcal"></canvas></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:6px;text-align:center;">各アクティビティ記録時に消費カロリーを入力すると表示されます</div>
+    </div>
+
+    <!-- Balance chart -->
+    <div class="card" id="balance-chart-card" style="display:none;">
+      <div class="card-title">⚖️ 摂取 vs 消費バランス</div>
+      <div class="chart-wrap"><canvas id="g-balance"></canvas></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:6px;text-align:center;">（摂取 − 消費）− 目標カロリー　プラスが余剰・マイナスが不足</div>
+    </div>
+
+    <!-- History list -->
+    ${bodyMetrics.length>0?`<div class="card">
+      <div class="card-title">📋 体組成記録一覧</div>
+      ${[...sortedM].reverse().slice(0,10).map(m=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);">
+        <span style="font-size:13px;color:var(--muted);">${fmtDate(m.date)}</span>
+        <span style="font-size:13px;font-weight:700;">${m.weight}kg${m.bodyFat?' · 脂肪'+m.bodyFat+'%':''}</span>
+        <button onclick="deleteBodyMetric('${m.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;">×</button>
+      </div>`).join('')}
+    </div>`:''}`;
+
+  // Draw body weight chart
+  if(sortedM.length>1){
+    setTimeout(()=>{
+      const cw=document.getElementById('g-bw');
+      if(cw&&typeof Chart!=='undefined'){
+        const labels=sortedM.map(m=>m.date.slice(5));
+        const data=sortedM.map(m=>m.weight);
+        if(chartInstances.bw) chartInstances.bw.destroy();
+        const bwDatasets=[{data,borderColor:'#00bcd4',backgroundColor:'rgba(0,188,212,.1)',fill:true,tension:.4,borderWidth:2,pointRadius:4,pointBackgroundColor:'#00bcd4',label:'体重'}];
+        if(bodyGoals.targetWeight) bwDatasets.push({data:Array(labels.length).fill(bodyGoals.targetWeight),borderColor:'#00e676',borderWidth:1.5,borderDash:[6,4],pointRadius:0,fill:false,tension:0,label:'目標'});
+        const bwcc=chartColors();
+        chartInstances.bw=new Chart(cw,{type:'line',
+          data:{labels,datasets:bwDatasets},
+          options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:!!bodyGoals.targetWeight,labels:{color:bwcc.legend,font:{size:11},boxWidth:24}}},
+            scales:{x:{grid:{color:bwcc.grid},ticks:{color:bwcc.tick,font:{size:11}}},
+                    y:{grid:{color:bwcc.grid},ticks:{color:bwcc.tick,font:{size:11}}}}}});
+      }
+    },50);
+  }
+
+  // Calorie chart
+  setTimeout(()=>{
+    const ck=document.getElementById('g-kcal');
+    if(!ck||typeof Chart==='undefined') return;
+    // collect daily calories for last 60 days
+    const cutoff=new Date(); cutoff.setDate(cutoff.getDate()-60);
+    const kcalByDate={};
+    workouts.forEach(w=>{
+      if(w.calories&&new Date(w.date+'T00:00:00')>=cutoff)
+        kcalByDate[w.date]=(kcalByDate[w.date]||0)+w.calories;
+    });
+    // also collect intake calories by date from bodyMetrics
+    const intakeByDate={};
+    bodyMetrics.forEach(m=>{ if(m.intakeCalories) intakeByDate[m.date]=m.intakeCalories; });
+
+    // union of dates with any calorie data
+    const allDates=[...new Set([...Object.keys(kcalByDate),...Object.keys(intakeByDate)])].sort()
+      .filter(d=>new Date(d+'T00:00:00')>=cutoff);
+
+    if(allDates.length===0){
+      const card=document.getElementById('calorie-chart-card');
+      if(card) card.querySelector('.chart-wrap').style.display='none';
+      return;
+    }
+    const kcalData=allDates.map(d=>kcalByDate[d]??null);
+    const intakeData=allDates.map(d=>intakeByDate[d]??null);
+    const hasIntake=intakeData.some(v=>v!=null);
+    const targetKcal=nutr?(plan.adjustedCalories??nutr.calories):null;
+    const cc=chartColors();
+    const datasets=[{
+      label:'消費カロリー',
+      data:kcalData,
+      borderColor:'#ff9800',
+      backgroundColor:'rgba(255,152,0,.10)',
+      fill:false, tension:.4, borderWidth:2,
+      pointRadius:4, pointBackgroundColor:'#ff9800',
+      spanGaps:true
+    }];
+    if(hasIntake) datasets.push({
+      label:'摂取カロリー',
+      data:intakeData,
+      borderColor:'#29b6f6',
+      backgroundColor:'rgba(41,182,246,.10)',
+      fill:false, tension:.4, borderWidth:2,
+      pointRadius:4, pointBackgroundColor:'#29b6f6',
+      spanGaps:true
+    });
+    if(targetKcal) datasets.push({
+      label:'目標カロリー',
+      data:Array(allDates.length).fill(targetKcal),
+      borderColor:'#00e676', borderWidth:1.5,
+      borderDash:[6,4], pointRadius:0,
+      fill:false, tension:0
+    });
+    if(chartInstances.kcal) chartInstances.kcal.destroy();
+    chartInstances.kcal=new Chart(ck,{
+      type:'line',
+      data:{labels:allDates.map(d=>d.slice(5)), datasets},
+      options:{
+        responsive:true, maintainAspectRatio:false,
+        plugins:{legend:{display:true, labels:{color:cc.legend, font:{size:11}, boxWidth:24}}},
+        scales:{
+          x:{grid:{color:cc.grid}, ticks:{color:cc.tick, font:{size:11}}},
+          y:{grid:{color:cc.grid}, ticks:{color:cc.tick, font:{size:11}},
+             title:{display:true, text:'kcal', color:cc.tick, font:{size:10}}}
+        }
+      }
+    });
+
+    // Balance chart (intake - consumed), only when both exist
+    const netDates=allDates.filter(d=>intakeByDate[d]!=null&&kcalByDate[d]!=null);
+    const balanceCard=document.getElementById('balance-chart-card');
+    const cb=document.getElementById('g-balance');
+    if(netDates.length>0&&cb&&targetKcal){
+      // bar = (intake - consumed) - target  →  + is over-target, - is under-target
+      const netData=netDates.map(d=>(intakeByDate[d]-kcalByDate[d])-targetKcal);
+      if(balanceCard) balanceCard.style.display='';
+      if(chartInstances.balance) chartInstances.balance.destroy();
+      const bcc=chartColors();
+      const dark=settings.theme!=='light';
+      // symmetric y range around 0
+      const absMax=Math.max(...netData.map(Math.abs),200);
+      const yRange=Math.ceil(absMax/100)*100+100;
+      chartInstances.balance=new Chart(cb,{
+        type:'line',
+        data:{
+          labels:netDates.map(d=>d.slice(5)),
+          datasets:[{
+            label:'収支（摂取−消費−目標）',
+            data:netData,
+            borderColor:'#ce93d8',
+            backgroundColor:'rgba(206,147,216,.15)',
+            fill:'origin', tension:.4, borderWidth:2,
+            pointRadius:4,
+            pointBackgroundColor:netData.map(v=>v>=0?'#00e676':'#ef5350'),
+            pointBorderColor:netData.map(v=>v>=0?'#00e676':'#ef5350'),
+            spanGaps:true
+          }]
+        },
+        options:{
+          responsive:true, maintainAspectRatio:false,
+          plugins:{legend:{display:false}},
+          scales:{
+            x:{grid:{color:bcc.grid}, ticks:{color:bcc.tick, font:{size:11}}},
+            y:{
+              min:-yRange, max:yRange,
+              grid:{
+                color:ctx=>{
+                  if(ctx.tick&&ctx.tick.value===0) return dark?'rgba(255,255,255,.4)':'rgba(0,0,0,.35)';
+                  return bcc.grid;
+                },
+                lineWidth:ctx=>(ctx.tick&&ctx.tick.value===0)?2:1,
+              },
+              ticks:{color:bcc.tick, font:{size:11}},
+              title:{display:true, text:'kcal', color:bcc.tick, font:{size:10}}
+            }
+          }
+        }
+      });
+    } else {
+      if(balanceCard) balanceCard.style.display='none';
+    }
+  },60);
+}
+
+function calcNutrition(latest, goals){
+  if(!latest||!latest.weight) return null;
+  const w=latest.weight, h=latest.height||goals.height||170;
+  const age=goals.age||30, sex=goals.sex||'male';
+  const actFactor=parseFloat(goals.activity)||1.55;
+  const goalType=goals.goal||'maintain';
+
+  // Mifflin-St Jeor BMR
+  const bmr=Math.round(sex==='male'?(10*w+6.25*h-5*age+5):(10*w+6.25*h-5*age-161));
+  const tdee=Math.round(bmr*actFactor);
+
+  // Adjustments by goal
+  const adj={muscle:1.1, fat:0.85, maintain:1.0};
+  const goalAdj=adj[goalType]||1.0;
+  const calories=Math.round(tdee*goalAdj);
+
+  // Protein targets
+  const protPkgMap={muscle:2.0, fat:2.2, maintain:1.8};
+  const proteinPerKg=protPkgMap[goalType]||1.8;
+  const protein=Math.round(w*proteinPerKg);
+
+  // Fat: 25% of calories
+  const fatPct=25, carbsPct=100-Math.round(protein*4/calories*100)-fatPct;
+  const fat=Math.round(calories*fatPct/100/9);
+  const carbs=Math.round((calories-protein*4-fat*9)/4);
+
+  return {calories,bmr,actFactor:actFactor.toFixed(2),goalAdj:goalAdj.toFixed(2),
+    protein,proteinPerKg,weightUsed:w,carbs,fat,fatPct,carbsPct:Math.max(carbsPct,0)};
+}
+
+function calcGoalPlan(latest, goals, nutr){
+  const months=goals.deadlineMonths||3;
+  const deadline=new Date();
+  deadline.setMonth(deadline.getMonth()+months);
+  const deadlineStr=`${deadline.getFullYear()}年${deadline.getMonth()+1}月`;
+
+  const plan={months,deadlineStr};
+
+  // Weight pace
+  if(goals.targetWeight && latest?.weight){
+    const diff=goals.targetWeight-latest.weight;
+    plan.weightTotal=diff>0?'+'+diff.toFixed(1):diff.toFixed(1);
+    plan.weightPerMonth=(diff/months).toFixed(1);
+    plan.weightPerWeek=(diff/months/4.3).toFixed(2);
+    // Calorie shift: 1kg ≈ 7000 kcal
+    const shiftPerDay=Math.round(diff/months/30*7000);
+    plan.calorieShift=shiftPerDay;
+    if(nutr) plan.adjustedCalories=Math.max(1200,nutr.calories+shiftPerDay);
+  }
+
+  // Body fat pace
+  if(goals.targetBodyFat && latest?.bodyFat){
+    const diff=goals.targetBodyFat-latest.bodyFat;
+    plan.fatPerMonth=(diff/months).toFixed(1);
+  }
+
+  // Training recommendation
+  const trainMap={
+    muscle:{strength:4,cardio:1,tip:'プログレッシブオーバーロードを意識し、毎回少しずつ重量・回数を上げましょう'},
+    fat:{strength:3,cardio:2,tip:'筋トレ後に有酸素を行うと脂肪燃焼効果が高まります'},
+    maintain:{strength:3,cardio:1,tip:'強度を保ちながら食事バランスを意識しましょう'}
+  };
+  plan.train=trainMap[goals.goal||'maintain'];
+
+  // Urgency
+  if(months<=2) plan.urgency={label:'⚡ 集中期間',color:'#ef5350',tip:'短期集中のため食事管理を特に徹底しましょう'};
+  else if(months<=4) plan.urgency={label:'🎯 標準ペース',color:'#ffd740',tip:'無理なく継続できるペースです。コンスタントに取り組みましょう'};
+  else plan.urgency={label:'🌱 じっくり型',color:'#00e676',tip:'焦らず習慣化を大切に。長期で確実に結果が出るペースです'};
+
+  return plan;
+}
+
+function saveBodyMetric(){
+  const weight=parseFloat(document.getElementById('bm-weight').value);
+  const height=parseFloat(document.getElementById('bm-height').value)||bodyGoals.height||0;
+  const bodyFat=parseFloat(document.getElementById('bm-fat').value)||null;
+  const muscleMass=parseFloat(document.getElementById('bm-muscle').value)||null;
+  if(!weight){ toast('体重を入力してください','⚠️'); return; }
+  if(height) bodyGoals.height=height, _persistBodyGoals();
+  const existingBm=bodyMetrics.find(m=>m.date===today());
+  if(existingBm){
+    if(weight) existingBm.weight=weight;
+    if(height) existingBm.height=height;
+    if(bodyFat) existingBm.bodyFat=bodyFat;
+    if(muscleMass) existingBm.muscleMass=muscleMass;
+  } else {
+    bodyMetrics.push({id:'bm'+uid(),date:today(),weight,height,bodyFat,muscleMass});
+  }
+  saveBodyMetrics();
+  closeM('m-body-log');
+  toast('体組成を記録しました ✅');
+  if(progressTab==='body') renderProgress();
+}
+
+function openIntakeLog(){
+  const nutr=calcNutrition(bodyMetrics.length?[...bodyMetrics].sort((a,b)=>b.date.localeCompare(a.date))[0]:null, bodyGoals);
+  const plan=nutr?calcGoalPlan(bodyMetrics.length?[...bodyMetrics].sort((a,b)=>b.date.localeCompare(a.date))[0]:null, bodyGoals, nutr):null;
+  const target=plan?(plan.adjustedCalories??nutr.calories):null;
+  const todayBm=bodyMetrics.find(m=>m.date===today());
+  const hint=document.getElementById('intake-target-hint');
+  const parts=[];
+  if(todayBm?.intakeCalories) parts.push(`本日合計: ${todayBm.intakeCalories} kcal`);
+  if(target) parts.push(`目標: ${target} kcal`);
+  if(hint) hint.textContent=parts.join('　／　');
+  const el=document.getElementById('intake-kcal');
+  if(el) el.value='';
+  openM('m-intake-log');
+}
+
+function saveIntakeCalories(){
+  const kcal=parseInt(document.getElementById('intake-kcal').value)||null;
+  if(!kcal){ toast('カロリーを入力してください','⚠️'); return; }
+  const todayBm=bodyMetrics.find(m=>m.date===today());
+  if(todayBm){
+    const prev=todayBm.intakeCalories||0;
+    todayBm.intakeCalories=prev+kcal;
+    const total=todayBm.intakeCalories;
+    saveBodyMetrics();
+    closeM('m-intake-log');
+    toast(`+${kcal} kcal 追加（本日合計 ${total} kcal）🍽`);
+  } else {
+    bodyMetrics.push({id:'bm'+uid(),date:today(),intakeCalories:kcal});
+    saveBodyMetrics();
+    closeM('m-intake-log');
+    toast(`摂取カロリー ${kcal} kcal を記録しました 🍽`);
+  }
+  if(progressTab==='body') renderProgress();
+}
+
+function deleteBodyMetric(id){
+  bodyMetrics=bodyMetrics.filter(m=>m.id!==id);
+  saveBodyMetrics();
+  renderProgress();
+}
+
+function openBodyGoals(){
+  document.querySelectorAll('#goal-sex-chips .chip').forEach(c=>{
+    c.classList.toggle('on',c.dataset.v===(bodyGoals.sex||'male'));
+    c.onclick=()=>{
+      bodyGoals.sex=c.dataset.v;
+      document.querySelectorAll('#goal-sex-chips .chip').forEach(x=>x.classList.toggle('on',x===c));
+    };
+  });
+  document.getElementById('goal-age').value=bodyGoals.age||'';
+  document.getElementById('goal-type').value=bodyGoals.goal||'muscle';
+  document.getElementById('goal-activity').value=bodyGoals.activity||'1.55';
+  document.getElementById('goal-weight').value=bodyGoals.targetWeight||'';
+  document.getElementById('goal-fat').value=bodyGoals.targetBodyFat||'';
+  const dl=String(bodyGoals.deadlineMonths||3);
+  document.querySelectorAll('#goal-deadline-chips .chip').forEach(c=>{
+    c.classList.toggle('on',c.dataset.v===dl);
+    c.onclick=()=>document.querySelectorAll('#goal-deadline-chips .chip').forEach(x=>x.classList.toggle('on',x===c));
+  });
+  openM('m-body-goals');
+}
+
+function saveBodyGoals(){
+  bodyGoals.sex=document.querySelectorAll('#goal-sex-chips .chip.on')[0]?.dataset.v||'male';
+  bodyGoals.age=parseInt(document.getElementById('goal-age').value)||30;
+  bodyGoals.goal=document.getElementById('goal-type').value||'muscle';
+  bodyGoals.activity=parseFloat(document.getElementById('goal-activity').value)||1.55;
+  bodyGoals.targetWeight=parseFloat(document.getElementById('goal-weight').value)||null;
+  bodyGoals.targetBodyFat=parseFloat(document.getElementById('goal-fat').value)||null;
+  bodyGoals.deadlineMonths=parseInt(document.querySelectorAll('#goal-deadline-chips .chip.on')[0]?.dataset.v||'3');
+  LS.set('bodyGoals',bodyGoals);
+  closeM('m-body-goals');
+  toast('目標を保存しました 🎯');
+  if(progressTab==='body') renderProgress();
+}
+
+// ═══════════════════════════════════════════════
+// MENU SCREEN
+// ═══════════════════════════════════════════════
+function renderMenuPage(){
+  const el=document.getElementById('s-menu');
+  el.innerHTML=`<div class="screen-header"><h1>メニュー管理</h1></div>
+  <div class="pad">
+    <button class="btn btn-primary" id="create-menu-btn" style="margin-bottom:14px;">＋ 新しいメニューを作成</button>
+    <div id="menu-list"></div>
+  </div>`;
+  document.getElementById('create-menu-btn').addEventListener('click',()=>openEditMenu(null));
+  renderMenuList();
+}
+
+function renderMenuList(){
+  const el=document.getElementById('menu-list');
+  if(!el) return;
+  if(menus.length===0){ el.innerHTML=`<div class="empty"><div class="empty-icon">📝</div>まだメニューがありません</div>`; return; }
+  el.innerHTML=menus.map(m=>`<div class="menu-card" data-mid="${m.id}">
+    <div class="menu-icon-box" style="background:${m.color}22;">${m.icon}</div>
+    <div class="menu-info">
+      <div class="menu-name">${m.name}</div>
+      <div class="menu-exs">${m.exercises.map(e=>e.name).join(' · ')}</div>
+      ${m.note?`<div style="font-size:11px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📝 ${m.note}</div>`:''}
+    </div>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--dim)" stroke-width="2"><polyline points="9,18 15,12 9,6"/></svg>
+  </div>`).join('');
+  el.querySelectorAll('.menu-card[data-mid]').forEach(c=>c.addEventListener('click',()=>openEditMenu(c.dataset.mid)));
+}
+
+// edit/create menu state
+let editMenuId=null, mnExList=[], mnIcon='💪', mnColor='#ef5350';
+
+function openEditMenu(id){
+  editMenuId=id;
+  const m=id?menus.find(x=>x.id===id):null;
+  mnExList=m?[...m.exercises.map(e=>({...e}))]:[];
+  mnIcon=m?m.icon:'💪'; mnColor=m?m.color:'#ef5350';
+  document.getElementById('editmenu-title').textContent=m?'メニューを編集':'メニューを作成';
+  document.getElementById('mn-name').value=m?m.name:'';
+  document.getElementById('mn-note').value=m?.note||'';
+  document.getElementById('mn-delete-wrap').style.display=m?'block':'none';
+  updateMnChips('#mn-icons','data-v',mnIcon);
+  updateMnChips('#mn-colors','data-v',mnColor);
+  renderMnExList();
+  openM('m-editmenu');
+}
+
+function updateMnChips(sel,attr,val){
+  document.querySelectorAll(sel+' .chip').forEach(c=>c.classList.toggle('on',c.getAttribute(attr)===val));
+}
+
+document.querySelectorAll('#mn-icons .chip').forEach(c=>c.addEventListener('click',()=>{ mnIcon=c.dataset.v; updateMnChips('#mn-icons','data-v',mnIcon); }));
+document.querySelectorAll('#mn-colors .chip').forEach(c=>c.addEventListener('click',()=>{ mnColor=c.dataset.v; updateMnChips('#mn-colors','data-v',mnColor); }));
+
+function renderMnExList(){
+  const el=document.getElementById('mn-exlist');
+  if(!el) return;
+  el.innerHTML=mnExList.length===0?`<div style="font-size:13px;color:var(--muted);">まだ種目がありません</div>`:
+  mnExList.map((e,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:7px 9px;background:var(--s2);border-radius:var(--r-xs);margin-bottom:6px;">
+    <div style="width:8px;height:8px;border-radius:50%;background:${PART_COLOR[e.part]};flex-shrink:0;"></div>
+    <span style="flex:1;font-size:13px;font-weight:600;">${e.name}</span>
+    <span class="badge ${PART_BADGE[e.part]}">${PART_NAME[e.part]}</span>
+    <button onclick="mnExList.splice(${i},1);renderMnExList();" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;">×</button>
+  </div>`).join('');
+}
+
+let mnAddExPart='chest';
+
+function openMnAddEx(){
+  document.getElementById('mn-add-ex-btn').style.display='none';
+  document.getElementById('mn-add-ex-form').style.display='block';
+  document.getElementById('mn-ex-name').value='';
+  document.getElementById('mn-ex-suggest').innerHTML=KNOWN_EX.map(([n])=>`<option value="${n}">`).join('');
+  mnAddExPart='chest';
+  renderMnPartChips();
+  renderMnExCandidates();
+}
+
+function renderMnPartChips(){
+  const strengthParts=['chest','back','legs','shoulders','arms','core','full'];
+  const pc=document.getElementById('mn-part-chips');
+  pc.innerHTML=strengthParts.map(k=>`<div class="chip${k===mnAddExPart?' on':''}" data-part="${k}">${PART_NAME[k]}</div>`).join('');
+  pc.querySelectorAll('.chip').forEach(c=>c.addEventListener('click',()=>{
+    mnAddExPart=c.dataset.part;
+    pc.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===c));
+    renderMnExCandidates();
+  }));
+}
+
+function renderMnExCandidates(){
+  const el=document.getElementById('mn-ex-candidates');
+  const candidates=KNOWN_EX.filter(([,p])=>p===mnAddExPart);
+  if(!candidates.length){ el.innerHTML=''; return; }
+  // exclude already added
+  const added=new Set(mnExList.map(e=>e.name));
+  el.innerHTML=`<div style="font-size:11px;color:var(--muted);margin-bottom:6px;font-weight:700;letter-spacing:.4px;">${PART_NAME[mnAddExPart]}の種目</div>`+
+    candidates.map(([name,part])=>`<div onclick="addMnExDirect('${name.replace(/'/g,"\\'")}','${part}')"
+      style="display:flex;align-items:center;justify-content:space-between;padding:9px 10px;
+      border-radius:var(--r-xs);margin-bottom:4px;cursor:pointer;
+      background:${added.has(name)?'var(--green-dim)':'var(--s1)'};
+      border:1px solid ${added.has(name)?'var(--green)':'var(--border)'};
+      opacity:${added.has(name)?0.5:1};">
+      <span style="font-size:13px;font-weight:600;">${name}</span>
+      <span style="font-size:18px;color:${added.has(name)?'var(--green)':'var(--dim)'};">${added.has(name)?'✓':'+'}</span>
+    </div>`).join('');
+}
+
+function addMnExDirect(name, part){
+  if(mnExList.find(e=>e.name===name)){ toast('すでに追加済みです','ℹ️'); return; }
+  mnExList.push({name,part});
+  renderMnExList();
+  renderMnExCandidates();
+  toast(`「${name}」を追加しました`);
+}
+
+function closeMnAddEx(){
+  document.getElementById('mn-add-ex-form').style.display='none';
+  document.getElementById('mn-add-ex-btn').style.display='';
+}
+
+function confirmMnAddEx(){
+  const name=document.getElementById('mn-ex-name').value.trim();
+  if(!name){ toast('種目名を入力してください','⚠️'); return; }
+  if(mnExList.find(e=>e.name===name)){ toast('すでに追加済みです','ℹ️'); return; }
+  const guessed=guessPartFromName(name);
+  const part=guessed||mnAddExPart;
+  mnExList.push({name,part});
+  renderMnExList();
+  renderMnExCandidates();
+  document.getElementById('mn-ex-name').value='';
+  toast(`「${name}」を追加しました`);
+}
+
+function saveMenu(){
+  const name=document.getElementById('mn-name').value.trim();
+  const note=document.getElementById('mn-note').value.trim();
+  if(!name){ toast('メニュー名を入力してください','⚠️'); return; }
+  if(editMenuId){
+    const idx=menus.findIndex(m=>m.id===editMenuId);
+    if(idx>=0) menus[idx]={id:editMenuId,name,icon:mnIcon,color:mnColor,exercises:mnExList,note};
+  } else {
+    menus.push({id:'m'+uid(),name,icon:mnIcon,color:mnColor,exercises:mnExList,note});
+  }
+  saveMenus(); closeM('m-editmenu');
+  renderMenuList();
+  toast(`メニュー「${name}」を保存しました ✅`);
+}
+
+function deleteMenu(){
+  const m=menus.find(x=>x.id===editMenuId);
+  if(!m) return;
+  document.getElementById('del-msg').textContent=`「${m.name}」を削除しますか？`;
+  document.getElementById('del-confirm-btn').onclick=()=>{
+    menus=menus.filter(x=>x.id!==editMenuId);
+    saveMenus(); closeM('m-del'); closeM('m-editmenu');
+    renderMenuList(); toast('削除しました','🗑️');
+  };
+  openM('m-del');
+}
+
+// ═══════════════════════════════════════════════
+// START ACTIVITY MODAL
+// ═══════════════════════════════════════════════
+let startActType='strength';
+
+function openStartModal(){
+  // populate menu selector
+  const sel=document.getElementById('start-menu-sel');
+  sel.innerHTML=`<option value="">メニューなし（フリー記録）</option>`+menus.map(m=>`<option value="${m.id}">${m.icon} ${m.name}</option>`).join('');
+  // reset to strength
+  setActType('strength');
+  // clear cardio fields
+  ['run-dist','run-time','run-kcal','run-note','str-time','str-kcal','str-areas','str-note'].forEach(id=>{
+    const el=document.getElementById(id); if(el){ el.value=''; delete el.dataset.manual; }
+  });
+  openM('m-start');
+}
+
+function setActType(type){
+  startActType=type;
+  ['strength','running','stretching'].forEach(t=>{
+    const chip=document.getElementById('act-'+t);
+    if(chip) chip.classList.toggle('on',t===type);
+  });
+  document.getElementById('start-strength-sec').style.display=type==='strength'?'':'none';
+  document.getElementById('start-running-sec').style.display=type==='running'?'':'none';
+  document.getElementById('start-stretch-sec').style.display=type==='stretching'?'':'none';
+  const btn=document.getElementById('start-go-btn');
+  if(btn) btn.textContent=type==='strength'?'開始':'記録する';
+  // wire auto-calc listeners
+  if(type==='running'){
+    const autoCalc=()=>{
+      const dist=parseFloat(document.getElementById('run-dist').value)||0;
+      const time=parseInt(document.getElementById('run-time').value)||0;
+      const est=estimateCalories('running',{duration:time,distance:dist});
+      const el=document.getElementById('run-kcal');
+      if(el&&est&&!el.dataset.manual) el.value=est;
+    };
+    ['run-dist','run-time'].forEach(id=>{
+      const el=document.getElementById(id);
+      if(el){ el.removeEventListener('input',el._autoCalc||null); el._autoCalc=autoCalc; el.addEventListener('input',autoCalc); }
+    });
+    const runKcal=document.getElementById('run-kcal');
+    if(runKcal&&!runKcal._manualListener){
+      runKcal._manualListener=function(){ this.dataset.manual=this.value?'1':''; };
+      runKcal.addEventListener('input',runKcal._manualListener);
+    }
+  }
+  if(type==='stretching'){
+    const autoCalc=()=>{
+      const time=parseInt(document.getElementById('str-time').value)||0;
+      const est=estimateCalories('stretching',{duration:time});
+      const el=document.getElementById('str-kcal');
+      if(el&&est&&!el.dataset.manual) el.value=est;
+    };
+    const el=document.getElementById('str-time');
+    if(el){ el.removeEventListener('input',el._autoCalc||null); el._autoCalc=autoCalc; el.addEventListener('input',autoCalc); }
+    const strKcal=document.getElementById('str-kcal');
+    if(strKcal&&!strKcal._manualListener){
+      strKcal._manualListener=function(){ this.dataset.manual=this.value?'1':''; };
+      strKcal.addEventListener('input',strKcal._manualListener);
+    }
+  }
+}
+
+function beginActivity(){
+  if(startActType==='running'){ saveRunningWorkout(); return; }
+  if(startActType==='stretching'){ saveStretchingWorkout(); return; }
+  beginWorkout();
+}
+
+function beginWorkout(){
+  const menuId=document.getElementById('start-menu-sel').value;
+  const menu=menus.find(m=>m.id===menuId);
+  closeM('m-start');
+  startSession(menu);
+}
+
+function saveRunningWorkout(){
+  const dist=parseFloat(document.getElementById('run-dist').value)||0;
+  const time=parseInt(document.getElementById('run-time').value)||0;
+  const kcal=parseInt(document.getElementById('run-kcal').value)||null;
+  const note=document.getElementById('run-note').value.trim();
+  if(!dist&&!time){ toast('距離か時間を入力してください','⚠️'); return; }
+  const existing=workouts.find(x=>x.date===today()&&x.type==='running');
+  if(existing){
+    existing.distance=Math.round((existing.distance||0)+dist*10)/10;
+    existing.duration=(existing.duration||0)+Math.max(time,0);
+    if(kcal) existing.calories=(existing.calories||0)+kcal;
+    if(note) existing.note=[existing.note,note].filter(Boolean).join(' / ');
+    toast(`🏃 合計 ${existing.distance}km / ${fmtDur(existing.duration)} に追加しました！`);
+  } else {
+    workouts.push({id:'w'+uid(),date:today(),type:'running',distance:dist,duration:Math.max(time,1),calories:kcal,note,exercises:[],startedAt:Date.now()});
+    toast(`🏃 ${dist}km / ${fmtDur(time||1)} 記録しました！`);
+  }
+  saveWorkouts();
+  closeM('m-start');
+  goTo('home');
+}
+
+function saveStretchingWorkout(){
+  const time=parseInt(document.getElementById('str-time').value)||0;
+  const kcal=parseInt(document.getElementById('str-kcal').value)||null;
+  const areas=document.getElementById('str-areas').value.trim();
+  const note=document.getElementById('str-note').value.trim();
+  if(!time){ toast('時間を入力してください','⚠️'); return; }
+  const existing=workouts.find(x=>x.date===today()&&x.type==='stretching');
+  if(existing){
+    existing.duration=(existing.duration||0)+time;
+    if(kcal) existing.calories=(existing.calories||0)+kcal;
+    if(areas) existing.areas=[existing.areas,areas].filter(Boolean).join('・');
+    if(note) existing.note=[existing.note,note].filter(Boolean).join(' / ');
+    toast(`🧘 合計 ${fmtDur(existing.duration)} に追加しました！`);
+  } else {
+    workouts.push({id:'w'+uid(),date:today(),type:'stretching',areas,duration:Math.max(time,1),calories:kcal,note,exercises:[],startedAt:Date.now()});
+    toast(`🧘 ストレッチ ${fmtDur(time)} 記録しました！`);
+  }
+  saveWorkouts();
+  closeM('m-start');
+  goTo('home');
+}
+
+// ═══════════════════════════════════════════════
+// WORKOUT SESSION
+// ═══════════════════════════════════════════════
+let sessionData=null, sessionElTimer=null;
+
+function startSession(menu=null){
+  sessionData={
+    menuId:menu?.id||null,
+    startTime:Date.now(),
+    setTimings:[],
+    currentSetStart:null,
+    exercises: menu ? menu.exercises.map(ex=>({
+      name:ex.name, part:ex.part,
+      sets:[...getLastSets(ex.name,1)]
+    })) : [],
+    note:'',
+    calories:null
+  };
+  renderWorkoutScreen();
+  goTo('workout');
+}
+
+function getLastSets(exName, count=3){
+  return Array.from({length:count},()=>({weight:0,reps:0,done:false}));
+}
+
+function renderWorkoutScreen(){
+  const el=document.getElementById('s-workout');
+  if(!sessionData){ el.innerHTML=`<div class="screen-header"><h1>ワークアウト</h1></div><div class="pad"><div class="empty" style="padding-top:80px;"><div class="empty-icon">🏋️</div><p>下の＋ボタンからトレーニングを開始</p></div></div>`; return; }
+
+  const elapsed=Math.floor((Date.now()-sessionData.startTime)/60000);
+
+  el.innerHTML=`
+  <div style="background:linear-gradient(135deg,#0d3020,#0a1a2e);padding:52px 14px 14px;margin-bottom:0;flex-shrink:0;">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;">
+      <div>
+        <div style="font-size:11px;opacity:.7;margin-bottom:3px;">トレーニング中</div>
+        <div style="font-size:28px;font-weight:900;letter-spacing:-1px;" id="session-elapsed">0:00</div>
+        <div style="font-size:13px;opacity:.8;margin-top:2px;" id="session-vol">総ボリューム: 0 kg</div>
+      </div>
+      <button class="btn btn-primary btn-sm" id="finish-btn">完了・保存</button>
+    </div>
+    <div style="margin-top:12px;display:flex;align-items:center;gap:10px;">
+      <button id="set-timer-btn" onclick="toggleSetTimer()" style="flex:1;padding:10px 0;border-radius:10px;border:none;font-size:15px;font-weight:700;cursor:pointer;background:#00e676;color:#000;">▶ セット開始</button>
+      <div id="set-timer-display" style="font-size:13px;opacity:.7;min-width:60px;text-align:right;"></div>
+    </div>
+  </div>
+  <div style="flex:1;overflow-y:auto;padding:12px 14px 20px;" id="workout-scroll">
+    <div id="logger-cards"></div>
+    <button class="btn btn-secondary" style="margin-top:4px;" id="add-ex-btn">＋ 種目を追加</button>
+    <div class="form-row" style="margin-top:12px;">
+      <div class="form-group"><label class="label">消費カロリー (kcal)</label><input class="field" id="session-kcal" type="number" min="0" placeholder="300" value="${sessionData.calories||''}"></div>
+      <div class="form-group"><label class="label">メモ</label><textarea class="field" id="session-note" placeholder="コンディション、気づきなど..." style="min-height:44px;">${sessionData.note||''}</textarea></div>
+    </div>
+  </div>`;
+
+  startElTimer();
+  renderLoggerCards();
+
+  el.querySelector('#finish-btn').addEventListener('click',finishSession);
+  el.querySelector('#add-ex-btn').addEventListener('click',openAddEx);
+  el.querySelector('#session-note').addEventListener('input',e=>{ sessionData.note=e.target.value; });
+  el.querySelector('#session-kcal').addEventListener('input',e=>{ sessionData.calories=parseInt(e.target.value)||null; });
+}
+
+let setTimerInterval=null;
+function toggleSetTimer(){
+  if(!sessionData) return;
+  const btn=document.getElementById('set-timer-btn');
+  if(sessionData.currentSetStart===null){
+    // Start set
+    sessionData.currentSetStart=Date.now();
+    if(btn){ btn.textContent='■ セット終了'; btn.style.background='#ef5350'; btn.style.color='#fff'; }
+    clearInterval(setTimerInterval);
+    setTimerInterval=setInterval(updateSetTimerUI,1000);
+    updateSetTimerUI();
+  } else {
+    // End set
+    const end=Date.now();
+    const timing={start:sessionData.currentSetStart, end};
+    sessionData.setTimings.push(timing);
+    sessionData.currentSetStart=null;
+    clearInterval(setTimerInterval);
+    if(btn){ btn.textContent='▶ セット開始'; btn.style.background='#00e676'; btn.style.color='#000'; }
+    const workSec=Math.round((timing.end-timing.start)/1000);
+    const disp=document.getElementById('set-timer-display');
+    if(disp) disp.textContent=`実働 ${workSec}s`;
+  }
+}
+function updateSetTimerUI(){
+  if(!sessionData||sessionData.currentSetStart===null){ clearInterval(setTimerInterval); return; }
+  const disp=document.getElementById('set-timer-display');
+  if(!disp){ clearInterval(setTimerInterval); return; }
+  const sec=Math.floor((Date.now()-sessionData.currentSetStart)/1000);
+  const m=Math.floor(sec/60), s=sec%60;
+  disp.textContent=`${m}:${String(s).padStart(2,'0')}`;
+}
+
+function startElTimer(){
+  clearInterval(sessionElTimer);
+  sessionElTimer=setInterval(()=>{
+    const el=document.getElementById('session-elapsed');
+    if(!el){ clearInterval(sessionElTimer); return; }
+    const sec=Math.floor((Date.now()-sessionData.startTime)/1000);
+    const m=Math.floor(sec/60), s=sec%60;
+    el.textContent=`${m}:${String(s).padStart(2,'0')}`;
+    updateSessionVol();
+  },1000);
+}
+
+function updateSessionVol(){
+  const el=document.getElementById('session-vol');
+  if(!el||!sessionData) return;
+  const vol=sessionData.exercises.reduce((s,ex)=>s+ex.sets.filter(st=>st.done).reduce((ss,st)=>ss+(st.weight||0)*(st.reps||0),0),0);
+  el.textContent=`総ボリューム: ${vol.toLocaleString()} kg`;
+}
+
+function renderLoggerCards(){
+  const c=document.getElementById('logger-cards');
+  if(!c||!sessionData) return;
+  c.innerHTML=sessionData.exercises.map((ex,ei)=>{
+    const prev=getPrev(ex.name);
+    return `<div class="ex-card fade-up">
+      <div class="ex-card-head">
+        <div>
+          <div class="ex-card-name">${ex.name}</div>
+          <div style="font-size:11px;color:${PART_COLOR[ex.part]};margin-top:1px;">${PART_NAME[ex.part]}</div>
+        </div>
+        <button onclick="removeEx(${ei})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;padding:4px;">×</button>
+      </div>
+      ${prev?`<div class="prev-hint" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="display:flex;gap:8px;flex-wrap:wrap;">${prev.sets.map((s,i)=>`<span>Set${i+1}: <strong>${s.weight}kg×${s.reps}</strong></span>`).join('')}</span>
+        <button onclick="copyPrevSets(${ei})" style="background:var(--green-dim);border:1px solid var(--green);color:var(--green);border-radius:6px;padding:2px 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;">前回と同じ</button>
+      </div>`:''}
+
+      <div class="set-header"><span>SET</span><span>KG</span><span>REP</span><span>INT</span><span></span></div>
+      ${ex.sets.map((st,si)=>`<div class="set-row${st.done?' done-row':''}">
+        <span class="set-num">${si+1}</span>
+        <input class="set-in" type="number" step=".5" min="0" value="${st.weight||''}" placeholder="${prev?.sets[si]?.weight||''}"
+          onchange="updSet(${ei},${si},'weight',this.value)">
+        <input class="set-in" type="number" step="1" min="0" value="${st.reps||''}" placeholder="${prev?.sets[si]?.reps||''}"
+          onchange="updSet(${ei},${si},'reps',this.value)">
+        <button class="set-in" style="cursor:pointer;font-size:11px;color:var(--muted);" onclick="openStandaloneTimer()">${settings.intervalDur}s</button>
+        <button class="check-btn${st.done?' done':''}" onclick="toggleSet(${ei},${si})">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${st.done?'#000':'var(--muted)'}" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+        </button>
+      </div>`).join('')}
+      <div class="add-set-row">
+        <button class="add-set-btn" onclick="addSet(${ei})">＋ セットを追加</button>
+        ${ex.sets.length>1?`<button class="add-set-btn" style="color:var(--muted);" onclick="removeSet(${ei})">− セットを削除</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function copyPrevSets(ei){
+  if(!sessionData) return;
+  const prev=getPrev(sessionData.exercises[ei].name);
+  if(!prev) return;
+  sessionData.exercises[ei].sets=prev.sets.map(s=>({weight:s.weight||0,reps:s.reps||0,done:false}));
+  renderLoggerCards();
+  toast('前回の重量・回数をセットしました');
+}
+
+function getPrev(exName){
+  for(let i=workouts.length-1;i>=0;i--){
+    const ex=workouts[i].exercises.find(e=>e.name===exName);
+    if(ex) return ex;
+  }
+  return null;
+}
+
+function updSet(ei,si,field,val){
+  if(!sessionData) return;
+  sessionData.exercises[ei].sets[si][field]=parseFloat(val)||0;
+  updateSessionVol();
+}
+function toggleSet(ei,si){
+  if(!sessionData) return;
+  const st=sessionData.exercises[ei].sets[si];
+  if(!st.weight){ const dom=document.querySelectorAll(`.ex-card`)[ei]?.querySelectorAll('.set-in')[si*4]; if(dom) st.weight=parseFloat(dom.placeholder)||0; }
+  if(!st.reps){ const dom=document.querySelectorAll(`.ex-card`)[ei]?.querySelectorAll('.set-in')[si*4+1]; if(dom) st.reps=parseInt(dom.placeholder)||0; }
+  st.done=!st.done;
+  renderLoggerCards();
+  updateSessionVol();
+  if(st.done) startTimer(settings.intervalDur);
+}
+function addSet(ei){
+  if(!sessionData) return;
+  const prev=sessionData.exercises[ei].sets.slice(-1)[0];
+  sessionData.exercises[ei].sets.push({weight:prev?.weight||0,reps:prev?.reps||0,done:false});
+  renderLoggerCards();
+}
+function removeSet(ei){
+  if(!sessionData) return;
+  if(sessionData.exercises[ei].sets.length<=1) return;
+  sessionData.exercises[ei].sets.pop();
+  renderLoggerCards();
+}
+function removeEx(ei){
+  if(!sessionData) return;
+  sessionData.exercises.splice(ei,1);
+  renderLoggerCards();
+}
+
+function finishSession(){
+  if(!sessionData) return;
+  if(sessionData.exercises.length===0){ toast('種目を追加してください','⚠️'); return; }
+  clearInterval(sessionElTimer);
+  clearInterval(setTimerInterval);
+  const dur=Math.round((Date.now()-sessionData.startTime)/60000);
+  const doneExercises=sessionData.exercises.filter(ex=>
+    ex.sets.some(st=>st.done||(st.weight>0||st.reps>0))
+  );
+  if(doneExercises.length===0){ toast('1セット以上記録してから保存してください','⚠️'); return; }
+  const w={
+    id:'w'+uid(),
+    date:today(),
+    menuId:sessionData.menuId,
+    exercises:doneExercises.map(ex=>({
+      name:ex.name, part:ex.part,
+      sets:ex.sets.filter(st=>st.done||(st.weight>0||st.reps>0)).map(st=>({weight:st.weight||0,reps:st.reps||0,done:st.done}))
+    })),
+    duration:Math.max(dur,1),
+    note:sessionData.note,
+    calories:sessionData.calories??estimateCalories('strength',{duration:Math.max(dur,1)}),
+    startedAt:sessionData.startTime,
+    avgWorkSec:(()=>{
+      const t=sessionData.setTimings;
+      if(!t||t.length===0) return null;
+      const works=t.map(x=>(x.end-x.start)/1000);
+      return Math.round(works.reduce((s,v)=>s+v,0)/works.length);
+    })(),
+    avgRestSec:(()=>{
+      const t=sessionData.setTimings;
+      if(!t||t.length<2) return null;
+      const rests=[];
+      for(let i=1;i<t.length;i++) rests.push((t[i].start-t[i-1].end)/1000);
+      const valid=rests.filter(r=>r>0&&r<3600);
+      return valid.length>0?Math.round(valid.reduce((s,v)=>s+v,0)/valid.length):null;
+    })()
+  };
+  const existing=workouts.find(x=>x.date===today()&&(!x.type||x.type==='strength'));
+  if(existing){
+    // merge: append exercises, add duration
+    existing.exercises=[...existing.exercises, ...w.exercises];
+    existing.duration=(existing.duration||0)+w.duration;
+    if(w.note) existing.note=[existing.note,w.note].filter(Boolean).join(' / ');
+    // merge timing: average if both exist, otherwise use whichever is present
+    if(w.avgWorkSec!=null) existing.avgWorkSec=existing.avgWorkSec!=null?Math.round((existing.avgWorkSec+w.avgWorkSec)/2):w.avgWorkSec;
+    if(w.avgRestSec!=null) existing.avgRestSec=existing.avgRestSec!=null?Math.round((existing.avgRestSec+w.avgRestSec)/2):w.avgRestSec;
+    if(w.calories!=null) existing.calories=(existing.calories||0)+w.calories;
+  } else {
+    workouts.push(w);
+  }
+  saveWorkouts();
+  sessionData=null;
+  const vol=calcVol(existing?existing.exercises:w.exercises);
+  toast(`🎉 完了！ 本日累計 ${vol.toLocaleString()}kgのボリューム`);
+  renderWorkoutScreen();
+  goTo('home');
+}
+
+// Add exercise to session
+let addExPart='chest';
+function openAddEx(){
+  const dl=document.getElementById('ex-suggest');
+  const used=[...new Set(workouts.flatMap(w=>w.exercises.map(e=>e.name)))];
+  const all=[...new Set([...used,...KNOWN_EX.map(([n])=>n)])].sort();
+  dl.innerHTML=all.map(n=>`<option value="${n}">`).join('');
+  document.getElementById('ex-name-in').value='';
+  addExPart='chest';
+  const pc=document.getElementById('part-chips');
+  const strengthParts=['chest','back','legs','shoulders','arms','core','full'];
+  pc.innerHTML=strengthParts.map(k=>`<div class="chip${k===addExPart?' on':''}" data-part="${k}">${PART_NAME[k]}</div>`).join('');
+  pc.querySelectorAll('.chip').forEach(c=>c.addEventListener('click',()=>{
+    addExPart=c.dataset.part;
+    pc.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===c));
+  }));
+  openM('m-addex');
+}
+
+function confirmAddEx(){
+  const name=document.getElementById('ex-name-in').value.trim();
+  if(!name){ toast('種目名を入力してください','⚠️'); return; }
+  const guessed=guessPartFromName(name);
+  const part=guessed||addExPart;
+  if(!sessionData) startSession();
+  sessionData.exercises.push({name,part,sets:[{weight:0,reps:0,done:false}]});
+  closeM('m-addex');
+  renderLoggerCards();
+  // ensure workout screen is showing
+  if(activeScreen!=='workout'){ renderWorkoutScreen(); goTo('workout'); }
+}
+
+// ═══════════════════════════════════════════════
+// TIMER
+// ═══════════════════════════════════════════════
+let timerState={interval:null,remaining:0,total:0,running:false};
+
+function startTimer(dur){
+  stopTimer();
+  timerState.total=dur; timerState.remaining=dur; timerState.running=true;
+  document.getElementById('timer-widget').classList.add('visible');
+  updateTimerDisplay();
+  timerState.interval=setInterval(()=>{
+    timerState.remaining--;
+    updateTimerDisplay();
+    if(timerState.remaining<=0){
+      clearInterval(timerState.interval); timerState.running=false;
+      playBeep(); if(navigator.vibrate) navigator.vibrate([200,100,200]);
+      toast('⏰ インターバル終了！次のセットへ');
+      setTimeout(()=>document.getElementById('timer-widget').classList.remove('visible'),2500);
+    }
+  },1000);
+}
+
+function stopTimer(){
+  clearInterval(timerState.interval); timerState.running=false;
+  document.getElementById('timer-widget').classList.remove('visible');
+}
+
+function setTimerDur(s){ settings.intervalDur=s; saveSettings(); if(timerState.running) startTimer(s); }
+
+function updateTimerDisplay(){
+  const m=Math.floor(timerState.remaining/60),s=timerState.remaining%60;
+  document.getElementById('timer-display').textContent=`${m}:${String(s).padStart(2,'0')}`;
+  const pct=timerState.total>0?timerState.remaining/timerState.total:0;
+  const offset=125.66*(1-pct);
+  document.getElementById('timer-arc').style.strokeDashoffset=offset;
+  const col=pct>.5?'var(--green)':pct>.25?'#ffd740':'#ef5350';
+  document.getElementById('timer-arc').style.stroke=col;
+}
+
+function openStandaloneTimer(){
+  let stDur=settings.intervalDur, stRemaining=settings.intervalDur, stRunning=false, stInterval=null;
+  const circ=2*Math.PI*54;
+
+  function render(){
+    const m=Math.floor(stRemaining/60),s=stRemaining%60;
+    const pct=stDur>0?stRemaining/stDur:0;
+    const offset=circ*(1-pct);
+    const col=pct>.5?'#00e676':pct>.25?'#ffd740':'#ef5350';
+    document.getElementById('timer-sheet-body').innerHTML=`
+      <div style="text-align:center;padding:10px 0 20px;">
+        <div style="position:relative;width:136px;height:136px;margin:0 auto 20px;">
+          <svg width="136" height="136" viewBox="0 0 136 136" style="transform:rotate(-90deg);">
+            <circle cx="68" cy="68" r="54" fill="none" stroke="var(--border)" stroke-width="7"/>
+            <circle cx="68" cy="68" r="54" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round"
+              stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" style="transition:stroke-dashoffset .8s linear;"/>
+          </svg>
+          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:900;letter-spacing:-1px;color:${col};">${m}:${String(s).padStart(2,'0')}</div>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:18px;">
+          ${[60,90,120,180].map(v=>`<button onclick="(function(){stDur=${v};stRemaining=${v};stRunning=false;clearInterval(stInterval);render();})()" style="padding:7px 14px;border-radius:20px;border:1px solid ${stDur===v?'var(--green)':'var(--border)'};background:${stDur===v?'var(--green-dim)':'var(--s2)'};color:${stDur===v?'var(--green)':'var(--muted)'};font-size:13px;font-weight:700;cursor:pointer;">${v}s</button>`).join('')}
+        </div>
+        <div style="display:flex;align-items:center;justify-content:center;gap:16px;">
+          <button onclick="(function(){stRemaining=stDur;stRunning=false;clearInterval(stInterval);render();})()" style="width:48px;height:48px;border-radius:50%;background:var(--s2);border:1px solid var(--border);cursor:pointer;font-size:20px;">↺</button>
+          <button onclick="(function(){if(stRunning){stRunning=false;clearInterval(stInterval);}else{stRunning=true;stInterval=setInterval(function(){stRemaining--;render();if(stRemaining<=0){clearInterval(stInterval);stRunning=false;playBeep();if(navigator.vibrate)navigator.vibrate([200,100,200]);toast('⏰ タイマー終了！');}},1000);}render();})()"
+            style="width:68px;height:68px;border-radius:50%;background:${stRunning?'#ef5350':'var(--green)'};border:none;cursor:pointer;font-size:28px;box-shadow:0 4px 18px ${stRunning?'rgba(239,83,80,.4)':'var(--green-glow)'};">${stRunning?'⏸':'▶'}</button>
+          <div style="width:48px;"></div>
+        </div>
+      </div>`;
+    // make stDur/stRemaining/stRunning/stInterval accessible in inline handlers
+    window._st={stDur,stRemaining,stRunning,stInterval};
+  }
+
+  // Slight hack: rewrite render as a simpler approach using the sheet body
+  const body=document.getElementById('timer-sheet-body');
+  let _dur=settings.intervalDur, _rem=settings.intervalDur, _run=false, _int=null;
+
+  function renderT(){
+    const m2=Math.floor(_rem/60),s2=_rem%60;
+    const pct2=_dur>0?_rem/_dur:0;
+    const off2=(circ*(1-pct2)).toFixed(2);
+    const col2=pct2>.5?'#00e676':pct2>.25?'#ffd740':'#ef5350';
+    body.innerHTML=`<div style="text-align:center;padding:10px 0 20px;">
+      <div style="position:relative;width:136px;height:136px;margin:0 auto 20px;">
+        <svg width="136" height="136" viewBox="0 0 136 136" style="transform:rotate(-90deg);">
+          <circle cx="68" cy="68" r="54" fill="none" stroke="var(--border)" stroke-width="7"/>
+          <circle cx="68" cy="68" r="54" fill="none" stroke="${col2}" stroke-width="7" stroke-linecap="round"
+            stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${off2}" style="transition:stroke-dashoffset .9s linear;"/>
+        </svg>
+        <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:900;letter-spacing:-1px;color:${col2};">${m2}:${String(s2).padStart(2,'0')}</div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:18px;" id="t-presets"></div>
+      <div style="display:flex;align-items:center;justify-content:center;gap:16px;">
+        <button id="t-reset" style="width:48px;height:48px;border-radius:50%;background:var(--s2);border:1px solid var(--border);cursor:pointer;font-size:20px;">↺</button>
+        <button id="t-startstop" style="width:68px;height:68px;border-radius:50%;background:${_run?'#ef5350':'var(--green)'};border:none;cursor:pointer;font-size:28px;box-shadow:0 4px 18px ${_run?'rgba(239,83,80,.4)':'var(--green-glow)'};">${_run?'⏸':'▶'}</button>
+        <div style="width:48px;"></div>
+      </div>
+    </div>`;
+
+    // presets
+    const pp=body.querySelector('#t-presets');
+    [60,90,120,180].forEach(v=>{
+      const b=document.createElement('button');
+      b.textContent=v<60?v+'s':v===60?'60s':v===90?'90s':v===120?'2分':'3分';
+      b.style.cssText=`padding:7px 14px;border-radius:20px;border:1px solid ${_dur===v?'var(--green)':'var(--border)'};background:${_dur===v?'var(--green-dim)':'var(--s2)'};color:${_dur===v?'var(--green)':'var(--muted)'};font-size:13px;font-weight:700;cursor:pointer;`;
+      b.addEventListener('click',()=>{ _dur=v;_rem=v;_run=false;clearInterval(_int);renderT(); });
+      pp.appendChild(b);
+    });
+    body.querySelector('#t-reset').addEventListener('click',()=>{ _rem=_dur;_run=false;clearInterval(_int);renderT(); });
+    body.querySelector('#t-startstop').addEventListener('click',()=>{
+      if(_run){ _run=false;clearInterval(_int);renderT(); }
+      else {
+        _run=true;
+        _int=setInterval(()=>{
+          _rem--; renderT();
+          if(_rem<=0){ clearInterval(_int);_run=false;playBeep();if(navigator.vibrate)navigator.vibrate([200,100,200]);toast('⏰ タイマー終了！'); }
+        },1000);
+        renderT();
+      }
+    });
+  }
+  renderT();
+  openM('m-timer');
+}
+
+async function toggleNotification(){
+  if(!('Notification' in window)){ toast('このブラウザは通知に対応していません','⚠️'); return; }
+  if(settings.notifyEnabled){
+    settings.notifyEnabled=false; saveSettings();
+    toast('通知をオフにしました 🔕');
+    renderHome();
+    return;
+  }
+  const perm=await Notification.requestPermission();
+  if(perm==='granted'){
+    settings.notifyEnabled=true; saveSettings();
+    toast('通知をオンにしました 🔔');
+    new Notification('FitLog 💪',{body:'通知が有効になりました！3日以上サボると教えてあげます😤',icon:'./icon-192.png'});
+  } else {
+    toast('通知が許可されませんでした。ブラウザの設定を確認してください','⚠️');
+  }
+  renderHome();
+}
+
+function checkWorkoutReminder(){
+  if(!settings.notifyEnabled) return;
+  if(!('Notification' in window)||Notification.permission!=='granted') return;
+  if(!workouts.length) return;
+  const lastDate=[...workouts].sort((a,b)=>b.date.localeCompare(a.date))[0].date;
+  const days=Math.floor((new Date()-new Date(lastDate+'T00:00:00'))/86400000);
+  if(days<3) return;
+  const checked=LS.get('lastReminderCheck','');
+  if(checked===today()) return;
+  LS.set('lastReminderCheck',today());
+  new Notification('FitLog 💪',{body:`${days}日間トレーニングがありません。今日こそ記録しましょう！`,icon:'./icon-192.png'});
+}
+
+function playBeep(){
+  try{
+    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    [880,1100,880].forEach((f,i)=>{
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.connect(g);g.connect(ctx.destination);
+      o.frequency.value=f;o.type='sine';
+      const t=ctx.currentTime+i*.15;
+      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.4,t+.03);
+      g.gain.exponentialRampToValueAtTime(.001,t+.22);
+      o.start(t);o.stop(t+.25);
+    });
+  }catch(e){}
+}
+
+// ═══════════════════════════════════════════════
+// MUSCLE MAP SVG
+// ═══════════════════════════════════════════════
+function muscleMapSVG(activeParts, opts={}){
+  const act=new Set(Array.isArray(activeParts)?activeParts:[activeParts]);
+  if(act.has('full')){ ['chest','back','legs','shoulders','arms','core'].forEach(p=>act.add(p)); }
+  const isDark=document.documentElement.getAttribute('data-theme')!=='light';
+  const inactive=opts.inactive||(isDark?'#252b34':'#dde1e8');
+  const f=v=>typeof v==='number'?v.toFixed(2):v;
+  function c(p){ return act.has(p)?PART_COLOR[p]:inactive; }
+  function o(p){ return act.has(p)?0.92:0.30; }
+
+  const sh=c('shoulders'),so=o('shoulders');
+  const ch=c('chest'),    co=o('chest');
+  const ba=c('back'),     bo=o('back');
+  const ar=c('arms'),     ao=o('arms');
+  const cr=c('core'),     cro=o('core');
+  const lg=c('legs'),     lo=o('legs');
+
+  return `<svg viewBox="0 0 280 292" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;">
+  <!-- ===== FRONT ===== -->
+  <circle cx="70" cy="24" r="15" fill="#3d4a5c" opacity="0.55"/>
+  <rect x="63" y="39" width="14" height="11" rx="3" fill="#3d4a5c" opacity="0.45"/>
+  <!-- Shoulders front -->
+  <ellipse cx="41" cy="58" rx="16" ry="11" fill="${sh}" opacity="${f(so)}"/>
+  <ellipse cx="99" cy="58" rx="16" ry="11" fill="${sh}" opacity="${f(so)}"/>
+  <!-- Chest (two pecs) -->
+  <rect x="46" y="50" width="22" height="42" rx="9" fill="${ch}" opacity="${f(co)}"/>
+  <rect x="72" y="50" width="22" height="42" rx="9" fill="${ch}" opacity="${f(co)}"/>
+  <!-- Biceps -->
+  <rect x="25" y="52" width="14" height="54" rx="7" fill="${ar}" opacity="${f(ao)}"/>
+  <rect x="101" y="52" width="14" height="54" rx="7" fill="${ar}" opacity="${f(ao)}"/>
+  <!-- Forearms -->
+  <rect x="26" y="108" width="12" height="34" rx="6" fill="${ar}" opacity="${f(ao*0.52)}"/>
+  <rect x="102" y="108" width="12" height="34" rx="6" fill="${ar}" opacity="${f(ao*0.52)}"/>
+  <!-- Core / Abs -->
+  <rect x="48" y="92" width="44" height="46" rx="6" fill="${cr}" opacity="${f(cro)}"/>
+  <!-- Quads -->
+  <rect x="48" y="138" width="20" height="68" rx="8" fill="${lg}" opacity="${f(lo)}"/>
+  <rect x="72" y="138" width="20" height="68" rx="8" fill="${lg}" opacity="${f(lo)}"/>
+  <!-- Calves -->
+  <rect x="50" y="208" width="18" height="48" rx="7" fill="${lg}" opacity="${f(lo*0.58)}"/>
+  <rect x="72" y="208" width="18" height="48" rx="7" fill="${lg}" opacity="${f(lo*0.58)}"/>
+  <!-- Label -->
+  <text x="70" y="268" text-anchor="middle" fill="#4a5568" font-size="8.5" font-family="-apple-system,sans-serif" letter-spacing="1.5" font-weight="600">FRONT</text>
+
+  <!-- Divider -->
+  <line x1="140" y1="5" x2="140" y2="262" stroke="${isDark?'#2a3040':'#c8cdd8'}" stroke-width="0.8"/>
+
+  <!-- ===== BACK ===== -->
+  <circle cx="210" cy="24" r="15" fill="#3d4a5c" opacity="0.55"/>
+  <rect x="203" y="39" width="14" height="11" rx="3" fill="#3d4a5c" opacity="0.45"/>
+  <!-- Traps -->
+  <rect x="189" y="39" width="42" height="19" rx="6" fill="${sh}" opacity="${f(so*0.72)}"/>
+  <!-- Shoulders back -->
+  <ellipse cx="181" cy="58" rx="16" ry="11" fill="${sh}" opacity="${f(so)}"/>
+  <ellipse cx="239" cy="58" rx="16" ry="11" fill="${sh}" opacity="${f(so)}"/>
+  <!-- Lats (back) -->
+  <rect x="178" y="57" width="24" height="74" rx="8" fill="${ba}" opacity="${f(bo)}"/>
+  <rect x="218" y="57" width="24" height="74" rx="8" fill="${ba}" opacity="${f(bo)}"/>
+  <!-- Spine -->
+  <rect x="200" y="57" width="20" height="74" rx="4" fill="${ba}" opacity="${f(bo*0.50)}"/>
+  <!-- Triceps -->
+  <rect x="161" y="52" width="14" height="54" rx="7" fill="${ar}" opacity="${f(ao)}"/>
+  <rect x="245" y="52" width="14" height="54" rx="7" fill="${ar}" opacity="${f(ao)}"/>
+  <!-- Forearms back -->
+  <rect x="162" y="108" width="12" height="34" rx="6" fill="${ar}" opacity="${f(ao*0.52)}"/>
+  <rect x="246" y="108" width="12" height="34" rx="6" fill="${ar}" opacity="${f(ao*0.52)}"/>
+  <!-- Glutes -->
+  <rect x="187" y="131" width="25" height="35" rx="9" fill="${lg}" opacity="${f(lo)}"/>
+  <rect x="218" y="131" width="25" height="35" rx="9" fill="${lg}" opacity="${f(lo)}"/>
+  <!-- Hamstrings -->
+  <rect x="187" y="168" width="25" height="64" rx="8" fill="${lg}" opacity="${f(lo)}"/>
+  <rect x="218" y="168" width="25" height="64" rx="8" fill="${lg}" opacity="${f(lo)}"/>
+  <!-- Calves back -->
+  <rect x="189" y="234" width="21" height="46" rx="7" fill="${lg}" opacity="${f(lo*0.58)}"/>
+  <rect x="220" y="234" width="21" height="46" rx="7" fill="${lg}" opacity="${f(lo*0.58)}"/>
+  <!-- Label -->
+  <text x="210" y="268" text-anchor="middle" fill="#4a5568" font-size="8.5" font-family="-apple-system,sans-serif" letter-spacing="1.5" font-weight="600">BACK</text>
+
+  <!-- Active part legend -->
+  ${[...act].filter(p=>PART_COLOR[p]).map((p,i)=>`
+  <rect x="${8+i*38}" y="276" width="34" height="13" rx="4" fill="${PART_COLOR[p]}" opacity="0.85"/>
+  <text x="${25+i*38}" y="286" text-anchor="middle" fill="#000" font-size="7" font-family="-apple-system,sans-serif" font-weight="700">${PART_NAME[p]}</text>`).join('')}
+  </svg>`;
+}
+
+// ═══════════════════════════════════════════════
+// INSTAGRAM SHARE
+// ═══════════════════════════════════════════════
+let shareWorkoutRef=null;
+
+async function openShareModal(wIdOrDate){
+  shareWorkoutRef=workouts.find(w=>w.id===wIdOrDate)||workouts.find(w=>w.date===wIdOrDate);
+  if(!shareWorkoutRef){ toast('記録が見つかりません','⚠️'); return; }
+  closeM('m-daydetail');
+  openM('m-share');
+  // Show loading state
+  const canvas=document.getElementById('share-canvas');
+  if(canvas){ canvas.width=800; canvas.height=800; const ctx=canvas.getContext('2d'); ctx.fillStyle='#0d0f12'; ctx.fillRect(0,0,800,800); ctx.fillStyle='#7a8899'; ctx.font='24px -apple-system,sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('生成中...', 400,400); }
+  setTimeout(()=>generateShareCanvas(shareWorkoutRef),100);
+}
+
+async function generateShareCanvas(w){
+  const canvas=document.getElementById('share-canvas');
+  if(!canvas) return;
+  const S=800;
+  canvas.width=S; canvas.height=S;
+  const ctx=canvas.getContext('2d');
+  ctx.textBaseline='alphabetic';
+
+  // Colors (always dark theme for share image)
+  const bg='#0d0f12', s1='#161a1f', s2='#1e2329';
+  const text='#e8ecf1', muted='#7a8899', border='#2a3040', accent='#00e676';
+
+  // Background
+  ctx.fillStyle=bg; ctx.fillRect(0,0,S,S);
+
+  // Top gradient bar
+  const hg=ctx.createLinearGradient(0,0,S,0);
+  hg.addColorStop(0,'#00e676'); hg.addColorStop(1,'#29b6f6');
+  ctx.fillStyle=hg; ctx.fillRect(0,0,S,7);
+
+  // Logo
+  ctx.fillStyle=accent; ctx.font='bold 46px -apple-system,sans-serif';
+  ctx.textAlign='left'; ctx.fillText('FitLog',40,84);
+
+  // Date
+  ctx.fillStyle=muted; ctx.font='23px -apple-system,sans-serif';
+  ctx.fillText(fmtDate(w.date),40,116);
+
+  // Activity type pill (top right)
+  const typeLabel=w.type==='running'?'🏃 ランニング':w.type==='stretching'?'🧘 ストレッチ':'💪 筋トレ';
+  const typeColor=w.type==='running'?'#00bcd4':w.type==='stretching'?'#ab47bc':'#00e676';
+  ctx.fillStyle=typeColor+'28'; roundRect(ctx,S-215,54,175,42,12); ctx.fill();
+  ctx.fillStyle=typeColor; ctx.font='bold 21px -apple-system,sans-serif';
+  ctx.textAlign='right'; ctx.fillText(typeLabel,S-40,83); ctx.textAlign='left';
+
+  // Divider
+  ctx.strokeStyle=border; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(40,132); ctx.lineTo(S-40,132); ctx.stroke();
+
+  // Active parts for muscle map
+  let parts;
+  if(w.type==='running') parts=['legs','core'];
+  else if(w.type==='stretching') parts=['full'];
+  else parts=[...new Set((w.exercises||[]).map(e=>e.part).filter(p=>PART_COLOR[p]))];
+
+  // Draw muscle map SVG (left column)
+  const mapW=352, mapH=Math.round(292/280*mapW); // ~367px
+  const mapX=24, mapY=148;
+  const svgStr=muscleMapSVG(parts,{inactive:'#252b34'});
+  await new Promise(res=>{
+    const blob=new Blob([svgStr],{type:'image/svg+xml;charset=utf-8'});
+    const url=URL.createObjectURL(blob);
+    const img=new Image(mapW,mapH);
+    img.onload=()=>{ ctx.drawImage(img,mapX,mapY,mapW,mapH); URL.revokeObjectURL(url); res(); };
+    img.onerror=()=>{ URL.revokeObjectURL(url); res(); };
+    img.src=url;
+  });
+
+  // Right column
+  const rx=400, ry=148, rw=S-rx-32;
+
+  if(w.type==='running'){
+    const pace=w.distance&&w.duration?(w.duration/w.distance).toFixed(1):null;
+    [['距離',`${w.distance||0} km`,'#00bcd4'],['タイム',fmtDur(w.duration||0),text],['ペース',pace?`${pace}分/km`:'—',muted]].forEach(([lbl,val,col],i)=>{
+      const sy=ry+i*106;
+      ctx.fillStyle=s1; roundRect(ctx,rx,sy,rw,94,10); ctx.fill();
+      ctx.strokeStyle=border; ctx.lineWidth=1; roundRect(ctx,rx,sy,rw,94,10); ctx.stroke();
+      ctx.fillStyle=muted; ctx.font='19px -apple-system,sans-serif'; ctx.textAlign='left'; ctx.fillText(lbl,rx+14,sy+28);
+      ctx.fillStyle=col; ctx.font='bold 36px -apple-system,sans-serif'; ctx.fillText(val,rx+14,sy+72);
+    });
+  } else if(w.type==='stretching'){
+    [['時間',fmtDur(w.duration||0),'#ab47bc'],['部位',w.areas||'全身',text]].forEach(([lbl,val,col],i)=>{
+      const sy=ry+i*116;
+      ctx.fillStyle=s1; roundRect(ctx,rx,sy,rw,104,10); ctx.fill();
+      ctx.strokeStyle=border; ctx.lineWidth=1; roundRect(ctx,rx,sy,rw,104,10); ctx.stroke();
+      ctx.fillStyle=muted; ctx.font='19px -apple-system,sans-serif'; ctx.textAlign='left'; ctx.fillText(lbl,rx+14,sy+30);
+      ctx.fillStyle=col; ctx.font='bold 34px -apple-system,sans-serif'; ctx.fillText(val,rx+14,sy+74);
+    });
+  } else {
+    const exercises=w.exercises||[];
+    const vol=calcVol(exercises);
+    const volStr=vol>=1000?(vol/1000).toFixed(1)+'t':vol.toLocaleString()+'kg';
+
+    // Volume card
+    ctx.fillStyle=s1; roundRect(ctx,rx,ry,rw,84,10); ctx.fill();
+    ctx.strokeStyle=border; ctx.lineWidth=1; roundRect(ctx,rx,ry,rw,84,10); ctx.stroke();
+    ctx.fillStyle=muted; ctx.font='19px -apple-system,sans-serif'; ctx.textAlign='left'; ctx.fillText('総ボリューム',rx+14,ry+26);
+    ctx.fillStyle=accent; ctx.font='bold 40px -apple-system,sans-serif'; ctx.fillText(volStr,rx+14,ry+72);
+
+    // Exercise list
+    exercises.slice(0,6).forEach((ex,i)=>{
+      const ey=ry+96+i*76;
+      const col=PART_COLOR[ex.part]||'#78909c';
+      ctx.fillStyle=s2; roundRect(ctx,rx,ey,rw,66,8); ctx.fill();
+      ctx.strokeStyle=col+'44'; ctx.lineWidth=1.5; roundRect(ctx,rx,ey,rw,66,8); ctx.stroke();
+      // left color bar
+      ctx.fillStyle=col; ctx.beginPath(); ctx.roundRect(rx,ey,5,66,3); ctx.fill();
+      // name
+      ctx.fillStyle=text; ctx.font='bold 20px -apple-system,sans-serif'; ctx.textAlign='left';
+      ctx.fillText(ex.name,rx+16,ey+25);
+      // part + best set
+      ctx.fillStyle=col; ctx.font='bold 14px -apple-system,sans-serif';
+      ctx.fillText(PART_NAME[ex.part]||'',rx+16,ey+52);
+      if(ex.sets&&ex.sets.length){
+        const best=`${Math.max(...ex.sets.map(s=>s.weight||0))}kg × ${ex.sets.length}set`;
+        ctx.fillStyle=muted; ctx.font='16px -apple-system,sans-serif';
+        ctx.textAlign='right'; ctx.fillText(best,rx+rw-10,ey+52); ctx.textAlign='left';
+      }
+    });
+    if(exercises.length>6){ ctx.fillStyle=muted; ctx.font='17px -apple-system,sans-serif'; ctx.fillText(`+ 他${exercises.length-6}種目`,rx+14,ry+96+6*76+22); }
+  }
+
+  // Footer
+  ctx.strokeStyle=border; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(40,S-66); ctx.lineTo(S-40,S-66); ctx.stroke();
+  ctx.fillStyle=accent; ctx.font='bold 19px -apple-system,sans-serif';
+  ctx.textAlign='center'; ctx.fillText('#FitLog  #筋トレ  #workout  #fitness',S/2,S-28);
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.arcTo(x+w,y,x+w,y+r,r);
+  ctx.lineTo(x+w,y+h-r); ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
+  ctx.lineTo(x+r,y+h); ctx.arcTo(x,y+h,x,y+h-r,r);
+  ctx.lineTo(x,y+r); ctx.arcTo(x,y,x+r,y,r); ctx.closePath();
+}
+
+function downloadShareImg(){
+  const canvas=document.getElementById('share-canvas');
+  if(!canvas) return;
+  canvas.toBlob(blob=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download=`fitlog-${shareWorkoutRef?.date||today()}.png`;
+    a.click();
+    toast('画像を保存しました 💾');
+  },'image/png');
+}
+
+async function shareImg(){
+  const canvas=document.getElementById('share-canvas');
+  if(!canvas) return;
+  canvas.toBlob(async blob=>{
+    const file=new File([blob],'fitlog-workout.png',{type:'image/png'});
+    if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+      try{
+        await navigator.share({files:[file],title:'FitLog ワークアウト記録',text:'今日のトレーニング！ #FitLog #筋トレ'});
+      }catch(e){ if(e.name!=='AbortError') downloadShareImg(); }
+    } else {
+      downloadShareImg();
+      toast('シェアAPIが使えないためダウンロードします','ℹ️');
+    }
+  },'image/png');
+}
+
+// ═══════════════════════════════════════════════
+// DEV: SEED DEMO DATA  (console で seedDemo() を実行)
+// ═══════════════════════════════════════════════
+function seedDemo(){
+  const bm=[
+    {id:'bm1',date:'2026-06-17',weight:73.9,height:172,bodyFat:17.4,muscleMass:55.4,intakeCalories:2650},
+    {id:'bm2',date:'2026-06-14',weight:74.2,height:172,bodyFat:17.6,muscleMass:55.2,intakeCalories:2800},
+    {id:'bm3',date:'2026-06-10',weight:74.3,height:172,bodyFat:17.8,muscleMass:55.0,intakeCalories:2500},
+    {id:'bm4',date:'2026-06-07',weight:74.6,height:172,bodyFat:18.0,muscleMass:54.8,intakeCalories:2900},
+    {id:'bm5',date:'2026-06-03',weight:74.8,height:172,bodyFat:18.1,muscleMass:54.7,intakeCalories:2600},
+    {id:'bm6',date:'2026-05-27',weight:75.2,height:172,bodyFat:18.5,muscleMass:54.3,intakeCalories:3100},
+  ];
+  const wo=[
+    {id:'w1',date:'2026-06-17',duration:55,calories:380,exercises:[
+      {name:'ベンチプレス',part:'胸',sets:[{weight:80,reps:8},{weight:80,reps:7},{weight:75,reps:10}]},
+      {name:'インクラインダンベルプレス',part:'胸',sets:[{weight:24,reps:10},{weight:24,reps:10}]},
+      {name:'ケーブルフライ',part:'胸',sets:[{weight:15,reps:12},{weight:15,reps:12}]},
+    ]},
+    {id:'w2',date:'2026-06-15',duration:50,calories:355,exercises:[
+      {name:'スクワット',part:'脚',sets:[{weight:100,reps:5},{weight:100,reps:5},{weight:95,reps:8}]},
+      {name:'レッグプレス',part:'脚',sets:[{weight:180,reps:12},{weight:180,reps:10}]},
+      {name:'ルーマニアンデッドリフト',part:'脚',sets:[{weight:80,reps:10},{weight:80,reps:10}]},
+    ]},
+    {id:'w3',date:'2026-06-13',duration:45,calories:310,exercises:[
+      {name:'デッドリフト',part:'背中',sets:[{weight:120,reps:5},{weight:120,reps:5},{weight:110,reps:8}]},
+      {name:'懸垂',part:'背中',sets:[{weight:0,reps:10},{weight:0,reps:9},{weight:0,reps:8}]},
+      {name:'シーテッドロウ',part:'背中',sets:[{weight:70,reps:10},{weight:70,reps:10}]},
+    ]},
+    {id:'w4',date:'2026-06-11',type:'running',duration:35,calories:420,distance:5.2,exercises:[]},
+    {id:'w5',date:'2026-06-10',duration:60,calories:410,exercises:[
+      {name:'ベンチプレス',part:'胸',sets:[{weight:82.5,reps:6},{weight:80,reps:8},{weight:77.5,reps:10}]},
+      {name:'ショルダープレス',part:'肩',sets:[{weight:50,reps:8},{weight:50,reps:8},{weight:47.5,reps:10}]},
+      {name:'サイドレイズ',part:'肩',sets:[{weight:12,reps:15},{weight:12,reps:15}]},
+    ]},
+    {id:'w6',date:'2026-06-07',duration:50,calories:350,exercises:[
+      {name:'スクワット',part:'脚',sets:[{weight:102.5,reps:5},{weight:100,reps:6},{weight:97.5,reps:8}]},
+      {name:'ハックスクワット',part:'脚',sets:[{weight:120,reps:10},{weight:120,reps:10}]},
+      {name:'カーフレイズ',part:'脚',sets:[{weight:60,reps:20},{weight:60,reps:20}]},
+    ]},
+    {id:'w7',date:'2026-06-04',duration:45,calories:320,exercises:[
+      {name:'デッドリフト',part:'背中',sets:[{weight:122.5,reps:5},{weight:120,reps:5},{weight:115,reps:8}]},
+      {name:'ラットプルダウン',part:'背中',sets:[{weight:75,reps:10},{weight:75,reps:10},{weight:70,reps:12}]},
+    ]},
+    {id:'w8',date:'2026-05-31',duration:30,calories:280,exercises:[
+      {name:'ベンチプレス',part:'胸',sets:[{weight:77.5,reps:8},{weight:75,reps:10},{weight:72.5,reps:12}]},
+      {name:'ディップス',part:'胸',sets:[{weight:0,reps:12},{weight:0,reps:12}]},
+    ]},
+  ];
+  LS.set('bodyMetrics',bm); bodyMetrics=bm;
+  LS.set('workouts',wo); workouts=wo;
+  goTo('home');
+  console.log('✅ デモデータを投入しました');
+}
+
+// ═══════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════
+renderHome();
+checkWorkoutReminder();
+// Handle today-start button (dynamically added)
+document.getElementById('s-home').addEventListener('click',e=>{
+  if(e.target.id==='today-start-btn') openStartModal();
+});
+
+// ═══════════════════════════════════════════════
+// PWA: SERVICE WORKER
+// ═══════════════════════════════════════════════
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then(reg => console.log('[FitLog] SW registered:', reg.scope))
+      .catch(err => console.warn('[FitLog] SW registration failed:', err));
+  });
+}
+
+// ═══════════════════════════════════════════════
+// PWA: INSTALL PROMPT (Android Chrome)
+// ═══════════════════════════════════════════════
+let deferredPrompt = null;
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  showInstallBanner('android');
+});
+
+// Detect if already installed
+window.addEventListener('appinstalled', () => {
+  hideInstallBanner();
+  deferredPrompt = null;
+  toast('✅ FitLog をホーム画面に追加しました！');
+});
+
+function showInstallBanner(type) {
+  // Don't show if already in standalone mode
+  if (window.matchMedia('(display-mode: standalone)').matches) return;
+  if (navigator.standalone === true) return; // iOS standalone
+
+  const banner = document.getElementById('install-banner');
+  if (!banner) return;
+  banner.style.display = 'flex';
+
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  document.getElementById('install-msg').textContent = isIOS
+    ? '📲 Safariの共有ボタン → 「ホーム画面に追加」でインストールできます'
+    : '📲 このアプリをホーム画面に追加して、より快適に使えます';
+  document.getElementById('install-action-btn').style.display = isIOS ? 'none' : 'flex';
+}
+
+function hideInstallBanner() {
+  const banner = document.getElementById('install-banner');
+  if (banner) banner.style.display = 'none';
+}
+
+async function triggerInstall() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  const { outcome } = await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  if (outcome === 'accepted') hideInstallBanner();
+}
+
+// Show iOS banner after 3 seconds if on iOS Safari and not installed
+window.addEventListener('load', () => {
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches;
+  const dismissed = localStorage.getItem('fl_install_dismissed');
+  if (isIOS && !isStandalone && !dismissed) {
+    setTimeout(() => showInstallBanner('ios'), 3000);
+  }
+});
+</script>
+
+<!-- ── INSTALL BANNER ── -->
+<div id="install-banner" style="
+  display:none; position:fixed; bottom:80px; left:50%; transform:translateX(-50%);
+  width:calc(100% - 28px); max-width:460px;
+  background:var(--s2); border:1px solid var(--green); border-radius:16px;
+  padding:14px 16px; z-index:999; align-items:center; gap:12px;
+  box-shadow:0 4px 24px rgba(0,230,118,.2); animation:slideUpBanner .3s ease;
+">
+  <span style="font-size:22px;flex-shrink:0;">📱</span>
+  <div style="flex:1;">
+    <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:2px;">アプリとしてインストール</div>
+    <div id="install-msg" style="font-size:11px;color:var(--muted);line-height:1.4;"></div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0;">
+    <button id="install-action-btn" onclick="triggerInstall()" class="btn btn-primary btn-sm" style="white-space:nowrap;">追加する</button>
+    <button onclick="hideInstallBanner();localStorage.setItem('fl_install_dismissed','1')" class="btn btn-ghost btn-sm" style="font-size:11px;">後で</button>
+  </div>
+</div>
+<style>
+@keyframes slideUpBanner {
+  from { opacity:0; transform:translateX(-50%) translateY(20px); }
+  to   { opacity:1; transform:translateX(-50%) translateY(0); }
+}
+</style>
+
+</body>
+</html>
