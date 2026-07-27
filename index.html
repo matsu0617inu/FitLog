@@ -377,6 +377,7 @@ textarea.field{resize:none;min-height:72px;}
       <label class="label">部位</label>
       <div class="chips" id="part-chips"></div>
     </div>
+    <div id="ex-candidates" style="max-height:230px;overflow-y:auto;margin-bottom:12px;"></div>
     <button class="btn btn-primary" onclick="confirmAddEx()">追加する</button>
   </div>
 </div></div>
@@ -575,6 +576,39 @@ textarea.field{resize:none;min-height:72px;}
   </div>
 </div></div>
 
+<!-- Data backup / restore -->
+<div id="m-backup" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">💾 データのバックアップ</span><button class="btn btn-ghost" onclick="closeM('m-backup')">閉じる</button></div>
+  <div class="sheet-body">
+    <div id="backup-status" style="background:var(--s2);border-radius:var(--r-xs);padding:11px;font-size:12px;line-height:1.8;margin-bottom:14px;"></div>
+
+    <div class="card-title">バックアップを作る</div>
+    <button class="btn btn-primary" style="margin-bottom:8px;" onclick="exportBackup()">📥 バックアップを保存</button>
+    <button class="btn btn-secondary" style="margin-bottom:6px;" onclick="copyBackup()">📋 コピー（メモアプリ等に貼付）</button>
+    <p style="font-size:11px;color:var(--muted);margin-bottom:18px;line-height:1.6;">保存したファイル／コピーしたテキストは、機種変更や記録が消えた時に下の「復元」で戻せます。</p>
+
+    <div class="card-title">バックアップから復元</div>
+    <input type="file" id="backup-file" accept=".json,application/json" style="display:none;" onchange="importBackupFile(this)">
+    <button class="btn btn-secondary" style="margin-bottom:8px;" onclick="document.getElementById('backup-file').click()">📤 ファイルから復元</button>
+    <textarea id="backup-paste" class="field" placeholder="ここにバックアップのテキストを貼り付け" style="min-height:80px;margin-bottom:8px;font-size:12px;"></textarea>
+    <button class="btn btn-secondary" onclick="importBackupText()">貼り付けたテキストから復元</button>
+    <p style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6;">復元すると現在の記録は上書きされます。実行前に自動でバックアップを取ります。</p>
+  </div>
+</div></div>
+
+<!-- Leave-workout guard -->
+<div id="m-leave-workout" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">⚠️ トレーニング記録中です</span><button class="btn btn-ghost" onclick="closeM('m-leave-workout')">閉じる</button></div>
+  <div class="sheet-body">
+    <div style="font-size:13px;color:var(--muted);margin-bottom:14px;line-height:1.6;">保存していないトレーニング記録があります。<br>どうしますか？</div>
+    <button class="btn btn-primary" style="margin-bottom:8px;" onclick="leaveSave()">💾 保存して終了</button>
+    <button class="btn btn-secondary" style="margin-bottom:8px;" onclick="leaveKeep()">📱 画面を移動（記録は継続）</button>
+    <button class="btn btn-danger" onclick="leaveDiscard()">🗑 記録を破棄して移動</button>
+  </div>
+</div></div>
+
 <!-- Standalone Timer -->
 <div id="m-timer" class="overlay"><div class="sheet">
   <div class="sheet-handle"></div>
@@ -585,7 +619,7 @@ textarea.field{resize:none;min-height:72px;}
 <!-- Delete Confirm -->
 <div id="m-del" class="overlay"><div class="sheet">
   <div class="sheet-handle"></div>
-  <div class="sheet-head"><span class="sheet-title">削除の確認</span></div>
+  <div class="sheet-head"><span class="sheet-title" id="del-title">削除の確認</span></div>
   <div class="sheet-body">
     <p id="del-msg" style="color:var(--muted);font-size:14px;margin-bottom:18px;"></p>
     <div style="display:flex;gap:8px;">
@@ -632,9 +666,40 @@ const KNOWN_EX   = [
 // ═══════════════════════════════════════════════
 // STATE & PERSISTENCE
 // ═══════════════════════════════════════════════
+// Bump on every deploy so the device can be checked against the published version.
+const APP_VERSION='2026.07.28';
+
+let _lsFailWarned=false;
 const LS = {
-  get:(k,d)=>{try{const v=localStorage.getItem('fl_'+k);return v?JSON.parse(v):d;}catch{return d;}},
-  set:(k,v)=>{try{localStorage.setItem('fl_'+k,JSON.stringify(v));}catch{}}
+  get:(k,d)=>{
+    try{
+      const v=localStorage.getItem('fl_'+k);
+      if(v==null) return d;
+      return JSON.parse(v);
+    }catch(err){
+      // corrupted JSON: keep the raw value under a backup key so it can be recovered
+      try{
+        const raw=localStorage.getItem('fl_'+k);
+        if(raw&&!localStorage.getItem('fl_corrupt_'+k)) localStorage.setItem('fl_corrupt_'+k,raw);
+      }catch{}
+      console.error('[FitLog] 読み込み失敗:',k,err);
+      return d;
+    }
+  },
+  // returns false when the write did not persist (private mode / quota / disabled storage)
+  set:(k,v)=>{
+    try{
+      localStorage.setItem('fl_'+k,JSON.stringify(v));
+      return true;
+    }catch(err){
+      console.error('[FitLog] 保存失敗:',k,err);
+      if(!_lsFailWarned){
+        _lsFailWarned=true;
+        setTimeout(()=>toast('⚠️ 端末に保存できません。プライベートブラウズを解除するか空き容量を確認してください','⚠️'),100);
+      }
+      return false;
+    }
+  }
 };
 
 let workouts    = LS.get('workouts', []);
@@ -665,7 +730,9 @@ if (menus.length === 0) {
 // UTILS
 // ═══════════════════════════════════════════════
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
-function today(){ return new Date().toISOString().slice(0,10); }
+// local-timezone date string (toISOString is UTC and shifts the date before 9am JST)
+function ymd(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function today(){ return ymd(new Date()); }
 
 function calcVol(exercises){
   if(!exercises||!exercises.length) return 0;
@@ -726,7 +793,7 @@ function calcWeeklyStreak(){
   let streak=0;
   let cur=new Date(); cur.setHours(0,0,0,0);
   for(let i=0;i<104;i++){
-    const wk=isoWeek(cur.toISOString().slice(0,10));
+    const wk=isoWeek(ymd(cur));
     if(weeks.has(wk)){ streak++; cur.setDate(cur.getDate()-7); }
     else if(i===0){ cur.setDate(cur.getDate()-7); } // allow current week grace
     else break;
@@ -813,6 +880,18 @@ function toast(msg, icon='✓'){
 // ═══════════════════════════════════════════════
 // MODALS
 // ═══════════════════════════════════════════════
+// Shared confirm sheet. Label/title always reset so a previous caller can't leak its wording.
+function openConfirm(msg, onOk, {title='削除の確認', okLabel='削除する', danger=true}={}){
+  document.getElementById('del-title').textContent=title;
+  document.getElementById('del-msg').textContent=msg;
+  const btn=document.getElementById('del-confirm-btn');
+  btn.textContent=okLabel;
+  btn.className=danger?'btn btn-danger':'btn btn-primary';
+  btn.style.flex='1';
+  btn.onclick=onOk;
+  openM('m-del');
+}
+
 function openM(id){ document.getElementById(id).classList.add('open'); }
 function closeM(id){ document.getElementById(id).classList.remove('open'); }
 document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o) o.classList.remove('open');}));
@@ -836,9 +915,44 @@ function goTo(s){
 
 document.querySelectorAll('.nav-btn[data-s]').forEach(b=>b.addEventListener('click',()=>{
   if(b.dataset.s==='workout') { openStartModal(); return; }
+  // guard: leaving the workout screen with an unsaved session
+  if(sessionData && activeScreen==='workout'){ openLeaveGuard(b.dataset.s); return; }
   goTo(b.dataset.s);
 }));
 document.getElementById('fab-btn').addEventListener('click',openStartModal);
+
+// ── leave-workout guard ──
+let pendingNavTarget=null;
+function openLeaveGuard(target){
+  pendingNavTarget=target;
+  openM('m-leave-workout');
+}
+function leaveSave(){
+  closeM('m-leave-workout');
+  const t=pendingNavTarget; pendingNavTarget=null;
+  finishSession(); // validates input; on success sessionData becomes null
+  if(!sessionData&&t) goTo(t);
+}
+function leaveKeep(){
+  closeM('m-leave-workout');
+  const t=pendingNavTarget; pendingNavTarget=null;
+  if(t) goTo(t);
+  toast('トレーニング記録は継続中です。＋ボタンで戻れます','💪');
+}
+function leaveDiscard(){
+  closeM('m-leave-workout');
+  const t=pendingNavTarget; pendingNavTarget=null;
+  sessionData=null;
+  clearInterval(sessionElTimer); clearInterval(setTimerInterval);
+  renderWorkoutScreen();
+  if(t) goTo(t);
+  toast('記録を破棄しました','🗑️');
+}
+
+// closing the app / reloading with an unsaved session → browser confirmation
+window.addEventListener('beforeunload',e=>{
+  if(sessionData){ e.preventDefault(); e.returnValue=''; }
+});
 
 // ═══════════════════════════════════════════════
 // CALENDAR
@@ -985,8 +1099,8 @@ function showDayAnalysis(ds,w){
   const d=new Date(ds+'T00:00:00');
   const prevWeekDs=new Date(d); prevWeekDs.setDate(d.getDate()-7);
   const prevMonDs =new Date(d); prevMonDs.setMonth(d.getMonth()-1);
-  const pw=strengthWs.find(wk=>wk.date===prevWeekDs.toISOString().slice(0,10));
-  const pm=strengthWs.find(wk=>wk.date===prevMonDs.toISOString().slice(0,10));
+  const pw=strengthWs.find(wk=>wk.date===ymd(prevWeekDs));
+  const pm=strengthWs.find(wk=>wk.date===ymd(prevMonDs));
 
   const diff=(cur,prev)=>{
     if(prev==null) return `<span class="up">初回</span>`;
@@ -1060,6 +1174,10 @@ function renderHome(){
   // recent
   const recent=[...workouts].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
 
+  // exercise list for weight-progress chart (only exercises with recorded weight)
+  const exNames=[...new Set(workouts.flatMap(w=>(w.exercises||[]).filter(e=>(e.sets||[]).some(st=>(st.weight||0)>0)).map(e=>e.name)))].sort();
+  if(exNames.length&&(!settings.homeGraphEx||!exNames.includes(settings.homeGraphEx))) settings.homeGraphEx=exNames[0];
+
   // today workout
   const todayW=wMap[todayStr];
 
@@ -1119,11 +1237,23 @@ function renderHome(){
     </div>`).join('')}
   </div>
 
+  <!-- Exercise weight progress -->
+  ${exNames.length>0?`
+  <div class="card">
+    <div class="card-title">📈 種目別 重量推移</div>
+    <select id="home-ex-sel" class="field" style="margin-bottom:10px;">
+      ${exNames.map(n=>`<option value="${n}"${n===settings.homeGraphEx?' selected':''}>${n}</option>`).join('')}
+    </select>
+    <div class="chart-wrap" style="height:180px;"><canvas id="g-home-ex"></canvas></div>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px;text-align:center;">各トレーニング日の最大使用重量</div>
+  </div>`:''}
+
   <!-- Recent -->
   <div class="card">
     <div class="card-title">📋 最近のトレーニング</div>
     ${recent.length===0?`<div class="empty"><div class="empty-icon">📋</div>まだ記録がありません</div>`:
     recent.map(w=>histItemHtml(w)).join('')}
+    ${workouts.length>0?`<button class="btn btn-secondary btn-sm" id="home-all-history" style="width:100%;margin-top:8px;">📖 すべての履歴を見る</button>`:''}
   </div>
 
   </div>`;
@@ -1142,6 +1272,14 @@ function renderHome(){
   el.querySelector('#home-notify-btn').addEventListener('click',toggleNotification);
   // event: timer
   el.querySelector('#home-timer-btn').addEventListener('click',openStandaloneTimer);
+  // event: all history
+  el.querySelector('#home-all-history')?.addEventListener('click',()=>goTo('history'));
+  // event + draw: exercise weight progress
+  const hes=el.querySelector('#home-ex-sel');
+  if(hes){
+    hes.addEventListener('change',()=>{ settings.homeGraphEx=hes.value; saveSettings(); renderHomeExChart(); });
+    setTimeout(renderHomeExChart,50);
+  }
 
   // history item clicks
   el.querySelectorAll('.hist-item[data-date]').forEach(item=>{
@@ -1150,6 +1288,32 @@ function renderHome(){
     const w=wid?workouts.find(wk=>wk.id===wid):workouts.find(wk=>wk.date===ds);
     if(w) item.addEventListener('click',()=>showDayDetail(ds,w));
   });
+}
+
+function renderHomeExChart(){
+  const cv=document.getElementById('g-home-ex');
+  if(!cv||typeof Chart==='undefined') return;
+  const name=settings.homeGraphEx;
+  if(!name) return;
+  const pts=[];
+  [...workouts].sort((a,b)=>a.date.localeCompare(b.date)).forEach(w=>{
+    let max=0;
+    (w.exercises||[]).forEach(e=>{ if(e.name===name)(e.sets||[]).forEach(st=>{ if((st.weight||0)>max) max=st.weight; }); });
+    if(max>0) pts.push({date:w.date,max});
+  });
+  if(chartInstances.homeEx) chartInstances.homeEx.destroy();
+  if(!pts.length) return;
+  const hc=chartColors();
+  chartInstances.homeEx=new Chart(cv,{type:'line',
+    data:{labels:pts.map(p=>p.date.slice(5)),
+      datasets:[{label:'最大重量',data:pts.map(p=>p.max),
+        borderColor:'#6c63ff',backgroundColor:'rgba(108,99,255,.12)',
+        fill:true,tension:.35,borderWidth:2,pointRadius:4,pointBackgroundColor:'#6c63ff'}]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{x:{grid:{color:hc.grid},ticks:{color:hc.tick,font:{size:11}}},
+              y:{grid:{color:hc.grid},ticks:{color:hc.tick,font:{size:11}},
+                 title:{display:true,text:'kg',color:hc.tick,font:{size:10}}}}}});
 }
 
 function renderTodayDone(w){
@@ -1324,11 +1488,11 @@ function renderGraphTab(el){
   }));
   buildCharts(); renderAutoAnalysis();
   el.querySelector('#reset-all-btn').addEventListener('click',()=>{
-    document.getElementById('del-msg').textContent='すべてのトレーニング記録を削除します。この操作は元に戻せません。';
-    document.getElementById('del-confirm-btn').onclick=()=>{
+    openConfirm('すべてのトレーニング記録を削除します。この操作は元に戻せません。',()=>{
+      // safety net: keep a copy so an accidental reset can still be undone
+      try{ localStorage.setItem('fl_prerestore',JSON.stringify(buildBackupObject())); }catch{}
       workouts=[]; saveWorkouts(); closeM('m-del'); goTo('home'); toast('記録をリセットしました','🗑️');
-    };
-    openM('m-del');
+    });
   });
 }
 
@@ -1883,12 +2047,30 @@ function saveBodyGoals(){
 // ═══════════════════════════════════════════════
 function renderMenuPage(){
   const el=document.getElementById('s-menu');
+  let hasPrev=false;
+  try{ hasPrev=!!localStorage.getItem('fl_prerestore'); }catch{}
   el.innerHTML=`<div class="screen-header"><h1>メニュー管理</h1></div>
   <div class="pad">
     <button class="btn btn-primary" id="create-menu-btn" style="margin-bottom:14px;">＋ 新しいメニューを作成</button>
     <div id="menu-list"></div>
+
+    <div class="card" style="margin-top:18px;">
+      <div class="card-title">💾 データ管理</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.6;">
+        記録は端末内にのみ保存されます。機種変更や記録が消えるのを防ぐため、定期的にバックアップしてください。
+      </div>
+      <button class="btn btn-secondary" id="backup-btn" style="margin-bottom:8px;">💾 バックアップ・復元</button>
+      ${hasPrev?`<button class="btn btn-secondary btn-sm" id="undo-restore-btn" style="width:100%;">↩️ 直前のデータに戻す</button>`:''}
+    </div>
   </div>`;
   document.getElementById('create-menu-btn').addEventListener('click',()=>openEditMenu(null));
+  document.getElementById('backup-btn').addEventListener('click',openBackup);
+  document.getElementById('undo-restore-btn')?.addEventListener('click',()=>{
+    let raw=null;
+    try{ raw=localStorage.getItem('fl_prerestore'); }catch{}
+    if(!raw){ toast('戻せるデータがありません','⚠️'); return; }
+    applyBackup(raw);
+  });
   renderMenuList();
 }
 
@@ -1950,7 +2132,13 @@ let mnAddExPart='chest';
 function openMnAddEx(){
   document.getElementById('mn-add-ex-btn').style.display='none';
   document.getElementById('mn-add-ex-form').style.display='block';
-  document.getElementById('mn-ex-name').value='';
+  const mnIn=document.getElementById('mn-ex-name');
+  mnIn.value='';
+  // known exercise name → auto-select its part
+  mnIn.oninput=()=>{
+    const g=guessPartFromName(mnIn.value.trim());
+    if(g&&g!==mnAddExPart){ mnAddExPart=g; renderMnPartChips(); renderMnExCandidates(); }
+  };
   document.getElementById('mn-ex-suggest').innerHTML=KNOWN_EX.map(([n])=>`<option value="${n}">`).join('');
   mnAddExPart='chest';
   renderMnPartChips();
@@ -2030,13 +2218,11 @@ function saveMenu(){
 function deleteMenu(){
   const m=menus.find(x=>x.id===editMenuId);
   if(!m) return;
-  document.getElementById('del-msg').textContent=`「${m.name}」を削除しますか？`;
-  document.getElementById('del-confirm-btn').onclick=()=>{
+  openConfirm(`「${m.name}」を削除しますか？`,()=>{
     menus=menus.filter(x=>x.id!==editMenuId);
     saveMenus(); closeM('m-del'); closeM('m-editmenu');
     renderMenuList(); toast('削除しました','🗑️');
-  };
-  openM('m-del');
+  });
 }
 
 // ═══════════════════════════════════════════════
@@ -2045,6 +2231,8 @@ function deleteMenu(){
 let startActType='strength';
 
 function openStartModal(){
+  // ongoing session → return to it instead of starting over (protects unsaved data)
+  if(sessionData){ goTo('workout'); toast('進行中のトレーニングに戻りました','💪'); return; }
   // populate menu selector
   const sel=document.getElementById('start-menu-sel');
   sel.innerHTML=`<option value="">メニューなし（フリー記録）</option>`+menus.map(m=>`<option value="${m.id}">${m.icon} ${m.name}</option>`).join('');
@@ -2125,7 +2313,7 @@ function saveRunningWorkout(){
   if(!dist&&!time){ toast('距離か時間を入力してください','⚠️'); return; }
   const existing=workouts.find(x=>x.date===today()&&x.type==='running');
   if(existing){
-    existing.distance=Math.round((existing.distance||0)+dist*10)/10;
+    existing.distance=Math.round(((existing.distance||0)+dist)*10)/10;
     existing.duration=(existing.duration||0)+Math.max(time,0);
     if(kcal) existing.calories=(existing.calories||0)+kcal;
     if(note) existing.note=[existing.note,note].filter(Boolean).join(' / ');
@@ -2170,8 +2358,8 @@ function startSession(menu=null){
   sessionData={
     menuId:menu?.id||null,
     startTime:Date.now(),
-    setTimings:[],
-    currentSetStart:null,
+    restTimings:[],       // countdown rest periods {start,end}
+    currentRestStart:null,
     exercises: menu ? menu.exercises.map(ex=>({
       name:ex.name, part:ex.part,
       sets:[...getLastSets(ex.name,1)]
@@ -2203,9 +2391,18 @@ function renderWorkoutScreen(){
       </div>
       <button class="btn btn-primary btn-sm" id="finish-btn">完了・保存</button>
     </div>
-    <div style="margin-top:12px;display:flex;align-items:center;gap:10px;">
-      <button id="set-timer-btn" onclick="toggleSetTimer()" style="flex:1;padding:10px 0;border-radius:10px;border:none;font-size:15px;font-weight:700;cursor:pointer;background:#00e676;color:#000;">▶ セット開始</button>
-      <div id="set-timer-display" style="font-size:13px;opacity:.7;min-width:60px;text-align:right;"></div>
+    <div style="margin-top:12px;">
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+        <span style="font-size:11px;opacity:.6;">休憩タイマー</span>
+        <button class="ct-preset" data-sec="60"  style="padding:6px 12px;border-radius:16px;border:1px solid transparent;background:rgba(255,255,255,.08);color:rgba(255,255,255,.75);font-size:12px;font-weight:700;cursor:pointer;">1分</button>
+        <button class="ct-preset" data-sec="120" style="padding:6px 12px;border-radius:16px;border:1px solid transparent;background:rgba(255,255,255,.08);color:rgba(255,255,255,.75);font-size:12px;font-weight:700;cursor:pointer;">2分</button>
+        <button class="ct-preset" data-sec="180" style="padding:6px 12px;border-radius:16px;border:1px solid transparent;background:rgba(255,255,255,.08);color:rgba(255,255,255,.75);font-size:12px;font-weight:700;cursor:pointer;">3分</button>
+        <input id="ct-custom" type="number" min="5" max="3599" placeholder="任意(秒)" style="width:80px;padding:6px 8px;border-radius:16px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.08);color:#fff;font-size:12px;outline:none;text-align:center;">
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button id="set-timer-btn" onclick="toggleSetTimer()" style="flex:1;padding:10px 0;border-radius:10px;border:none;font-size:15px;font-weight:700;cursor:pointer;background:#00e676;color:#000;">▶ 休憩開始</button>
+        <div id="set-timer-display" style="font-size:22px;font-weight:800;min-width:70px;text-align:right;letter-spacing:-.5px;"></div>
+      </div>
     </div>
   </div>
   <div style="flex:1;overflow-y:auto;padding:12px 14px 20px;" id="workout-scroll">
@@ -2224,39 +2421,87 @@ function renderWorkoutScreen(){
   el.querySelector('#add-ex-btn').addEventListener('click',openAddEx);
   el.querySelector('#session-note').addEventListener('input',e=>{ sessionData.note=e.target.value; });
   el.querySelector('#session-kcal').addEventListener('input',e=>{ sessionData.calories=parseInt(e.target.value)||null; });
+
+  // countdown timer controls
+  el.querySelectorAll('.ct-preset').forEach(b=>b.addEventListener('click',()=>{
+    setSetTimerDur(parseInt(b.dataset.sec));
+    const ctc=document.getElementById('ct-custom'); if(ctc) ctc.value='';
+  }));
+  const ctc=el.querySelector('#ct-custom');
+  if(ctc) ctc.addEventListener('change',()=>{ const v=parseInt(ctc.value); if(v>=5) setSetTimerDur(v); });
+  updateCtPresetUI();
+  const disp=el.querySelector('#set-timer-display');
+  if(disp) disp.textContent=fmtSec(getSetTimerDur());
 }
 
-let setTimerInterval=null;
-function toggleSetTimer(){
-  if(!sessionData) return;
-  const btn=document.getElementById('set-timer-btn');
-  if(sessionData.currentSetStart===null){
-    // Start set
-    sessionData.currentSetStart=Date.now();
-    if(btn){ btn.textContent='■ セット終了'; btn.style.background='#ef5350'; btn.style.color='#fff'; }
-    clearInterval(setTimerInterval);
-    setTimerInterval=setInterval(updateSetTimerUI,1000);
-    updateSetTimerUI();
-  } else {
-    // End set
-    const end=Date.now();
-    const timing={start:sessionData.currentSetStart, end};
-    sessionData.setTimings.push(timing);
-    sessionData.currentSetStart=null;
-    clearInterval(setTimerInterval);
-    if(btn){ btn.textContent='▶ セット開始'; btn.style.background='#00e676'; btn.style.color='#000'; }
-    const workSec=Math.round((timing.end-timing.start)/1000);
+let setTimerInterval=null, setTimerRemain=0;
+function getSetTimerDur(){ return settings.setTimerDur||60; }
+function fmtSec(sec){ const m=Math.floor(sec/60),s=sec%60; return `${m}:${String(s).padStart(2,'0')}`; }
+
+function setSetTimerDur(sec){
+  if(!sec||sec<5) return;
+  settings.setTimerDur=sec; saveSettings();
+  updateCtPresetUI();
+  // update idle display only (do not disturb a running countdown)
+  if(!sessionData||sessionData.currentRestStart===null){
     const disp=document.getElementById('set-timer-display');
-    if(disp) disp.textContent=`実働 ${workSec}s`;
+    if(disp){ disp.textContent=fmtSec(sec); disp.style.color=''; }
   }
 }
-function updateSetTimerUI(){
-  if(!sessionData||sessionData.currentSetStart===null){ clearInterval(setTimerInterval); return; }
+
+function updateCtPresetUI(){
+  const dur=getSetTimerDur();
+  document.querySelectorAll('.ct-preset').forEach(b=>{
+    const on=parseInt(b.dataset.sec)===dur;
+    b.style.background=on?'rgba(0,230,118,.25)':'rgba(255,255,255,.08)';
+    b.style.borderColor=on?'#00e676':'transparent';
+    b.style.color=on?'#00e676':'rgba(255,255,255,.75)';
+  });
+}
+
+// interval-rest countdown: measures 休憩時間 (rest between sets)
+function toggleSetTimer(){
+  if(!sessionData) return;
+  if(sessionData.currentRestStart===null){
+    // start rest countdown
+    sessionData.currentRestStart=Date.now();
+    setTimerRemain=getSetTimerDur();
+    const btn=document.getElementById('set-timer-btn');
+    if(btn){ btn.textContent='■ 休憩終了'; btn.style.background='#ef5350'; btn.style.color='#fff'; }
+    updateSetTimerUI();
+    clearInterval(setTimerInterval);
+    setTimerInterval=setInterval(()=>{
+      setTimerRemain--;
+      updateSetTimerUI();
+      if(setTimerRemain<=0) endSetTimer(true);
+    },1000);
+  } else {
+    endSetTimer(false);
+  }
+}
+
+function endSetTimer(finished){
+  clearInterval(setTimerInterval);
+  if(!sessionData||sessionData.currentRestStart===null) return;
+  // record the rest period for 休憩/実働 analytics
+  sessionData.restTimings.push({start:sessionData.currentRestStart,end:Date.now()});
+  sessionData.currentRestStart=null;
+  const btn=document.getElementById('set-timer-btn');
   const disp=document.getElementById('set-timer-display');
-  if(!disp){ clearInterval(setTimerInterval); return; }
-  const sec=Math.floor((Date.now()-sessionData.currentSetStart)/1000);
-  const m=Math.floor(sec/60), s=sec%60;
-  disp.textContent=`${m}:${String(s).padStart(2,'0')}`;
+  if(btn){ btn.textContent='▶ 休憩開始'; btn.style.background='#00e676'; btn.style.color='#000'; }
+  if(finished){
+    playBeep(); if(navigator.vibrate) navigator.vibrate([200,100,200]);
+    toast('⏰ 休憩終了！次のセットへ');
+  }
+  if(disp){ disp.textContent=fmtSec(getSetTimerDur()); disp.style.color=''; }
+}
+
+function updateSetTimerUI(){
+  const disp=document.getElementById('set-timer-display');
+  if(!disp) return;
+  disp.textContent=fmtSec(Math.max(setTimerRemain,0));
+  const pct=getSetTimerDur()>0?setTimerRemain/getSetTimerDur():0;
+  disp.style.color=pct>.5?'#00e676':pct>.25?'#ffd740':'#ef5350';
 }
 
 function startElTimer(){
@@ -2283,10 +2528,11 @@ function renderLoggerCards(){
   if(!c||!sessionData) return;
   c.innerHTML=sessionData.exercises.map((ex,ei)=>{
     const prev=getPrev(ex.name);
+    const maxW=getMaxWeight(ex.name);
     return `<div class="ex-card fade-up">
       <div class="ex-card-head">
         <div>
-          <div class="ex-card-name">${ex.name}</div>
+          <div class="ex-card-name">${ex.name}${maxW>0?` <span style="font-size:11px;font-weight:700;color:var(--yellow);white-space:nowrap;">🏆 最大 ${maxW}kg</span>`:''}</div>
           <div style="font-size:11px;color:${PART_COLOR[ex.part]};margin-top:1px;">${PART_NAME[ex.part]}</div>
         </div>
         <button onclick="removeEx(${ei})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;padding:4px;">×</button>
@@ -2333,6 +2579,14 @@ function getPrev(exName){
   return null;
 }
 
+function getMaxWeight(exName){
+  let max=0;
+  workouts.forEach(w=>(w.exercises||[]).forEach(e=>{
+    if(e.name===exName)(e.sets||[]).forEach(st=>{ if((st.weight||0)>max) max=st.weight; });
+  }));
+  return max;
+}
+
 function updSet(ei,si,field,val){
   if(!sessionData) return;
   sessionData.exercises[ei].sets[si][field]=parseFloat(val)||0;
@@ -2341,8 +2595,8 @@ function updSet(ei,si,field,val){
 function toggleSet(ei,si){
   if(!sessionData) return;
   const st=sessionData.exercises[ei].sets[si];
-  if(!st.weight){ const dom=document.querySelectorAll(`.ex-card`)[ei]?.querySelectorAll('.set-in')[si*4]; if(dom) st.weight=parseFloat(dom.placeholder)||0; }
-  if(!st.reps){ const dom=document.querySelectorAll(`.ex-card`)[ei]?.querySelectorAll('.set-in')[si*4+1]; if(dom) st.reps=parseInt(dom.placeholder)||0; }
+  if(!st.weight){ const dom=document.querySelectorAll(`.ex-card`)[ei]?.querySelectorAll('.set-in')[si*3]; if(dom) st.weight=parseFloat(dom.placeholder)||0; }
+  if(!st.reps){ const dom=document.querySelectorAll(`.ex-card`)[ei]?.querySelectorAll('.set-in')[si*3+1]; if(dom) st.reps=parseInt(dom.placeholder)||0; }
   st.done=!st.done;
   renderLoggerCards();
   updateSessionVol();
@@ -2388,18 +2642,20 @@ function finishSession(){
     note:sessionData.note,
     calories:sessionData.calories??estimateCalories('strength',{duration:Math.max(dur,1)}),
     startedAt:sessionData.startTime,
-    avgWorkSec:(()=>{
-      const t=sessionData.setTimings;
-      if(!t||t.length===0) return null;
-      const works=t.map(x=>(x.end-x.start)/1000);
-      return Math.round(works.reduce((s,v)=>s+v,0)/works.length);
-    })(),
     avgRestSec:(()=>{
-      const t=sessionData.setTimings;
+      // rest = duration of each countdown rest period
+      const t=sessionData.restTimings;
+      if(!t||t.length===0) return null;
+      const rests=t.map(x=>(x.end-x.start)/1000);
+      return Math.round(rests.reduce((s,v)=>s+v,0)/rests.length);
+    })(),
+    avgWorkSec:(()=>{
+      // work = gap between one rest ending and the next rest starting
+      const t=sessionData.restTimings;
       if(!t||t.length<2) return null;
-      const rests=[];
-      for(let i=1;i<t.length;i++) rests.push((t[i].start-t[i-1].end)/1000);
-      const valid=rests.filter(r=>r>0&&r<3600);
+      const works=[];
+      for(let i=1;i<t.length;i++) works.push((t[i].start-t[i-1].end)/1000);
+      const valid=works.filter(r=>r>0&&r<3600);
       return valid.length>0?Math.round(valid.reduce((s,v)=>s+v,0)/valid.length):null;
     })()
   };
@@ -2431,16 +2687,54 @@ function openAddEx(){
   const used=[...new Set(workouts.flatMap(w=>w.exercises.map(e=>e.name)))];
   const all=[...new Set([...used,...KNOWN_EX.map(([n])=>n)])].sort();
   dl.innerHTML=all.map(n=>`<option value="${n}">`).join('');
-  document.getElementById('ex-name-in').value='';
+  const nameIn=document.getElementById('ex-name-in');
+  nameIn.value='';
+  // known exercise name → auto-select its part
+  nameIn.oninput=()=>{
+    const g=guessPartFromName(nameIn.value.trim());
+    if(g&&g!==addExPart){ addExPart=g; renderAddExPartChips(); renderExCandidates(); }
+  };
   addExPart='chest';
+  renderAddExPartChips();
+  renderExCandidates();
+  openM('m-addex');
+}
+
+function renderAddExPartChips(){
   const pc=document.getElementById('part-chips');
   const strengthParts=['chest','back','legs','shoulders','arms','core','full'];
   pc.innerHTML=strengthParts.map(k=>`<div class="chip${k===addExPart?' on':''}" data-part="${k}">${PART_NAME[k]}</div>`).join('');
   pc.querySelectorAll('.chip').forEach(c=>c.addEventListener('click',()=>{
     addExPart=c.dataset.part;
     pc.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===c));
+    renderExCandidates();
   }));
-  openM('m-addex');
+}
+
+function renderExCandidates(){
+  const el=document.getElementById('ex-candidates');
+  if(!el) return;
+  const candidates=KNOWN_EX.filter(([,p])=>p===addExPart);
+  if(!candidates.length){ el.innerHTML=''; return; }
+  const added=new Set((sessionData?.exercises||[]).map(e=>e.name));
+  el.innerHTML=`<div style="font-size:11px;color:var(--muted);margin-bottom:6px;font-weight:700;letter-spacing:.4px;">${PART_NAME[addExPart]}の種目（タップで追加）</div>`+
+    candidates.map(([name,part])=>`<div onclick="addExDirect('${name.replace(/'/g,"\\'")}','${part}')"
+      style="display:flex;align-items:center;justify-content:space-between;padding:9px 10px;
+      border-radius:var(--r-xs);margin-bottom:4px;cursor:pointer;
+      background:${added.has(name)?'var(--green-dim)':'var(--s2)'};
+      border:1px solid ${added.has(name)?'var(--green)':'var(--border)'};">
+      <span style="font-size:13px;font-weight:600;">${name}</span>
+      <span style="font-size:11px;color:${added.has(name)?'var(--green)':'var(--muted)'};font-weight:700;">${added.has(name)?'✓ 追加済み':'＋'}</span>
+    </div>`).join('');
+}
+
+function addExDirect(name,part){
+  if(!sessionData) startSession();
+  if(sessionData.exercises.find(e=>e.name===name)){ toast('すでに追加済みです','ℹ️'); return; }
+  sessionData.exercises.push({name,part,sets:[{weight:0,reps:0,done:false}]});
+  renderLoggerCards();
+  renderExCandidates();
+  toast(`「${name}」を追加しました`);
 }
 
 function confirmAddEx(){
@@ -2449,6 +2743,7 @@ function confirmAddEx(){
   const guessed=guessPartFromName(name);
   const part=guessed||addExPart;
   if(!sessionData) startSession();
+  if(sessionData.exercises.find(e=>e.name===name)){ toast('すでに追加済みです','ℹ️'); return; }
   sessionData.exercises.push({name,part,sets:[{weight:0,reps:0,done:false}]});
   closeM('m-addex');
   renderLoggerCards();
@@ -2495,41 +2790,12 @@ function updateTimerDisplay(){
   document.getElementById('timer-arc').style.stroke=col;
 }
 
+let _standaloneTimerInt=null; // module-level so reopening the sheet kills the old countdown
+
 function openStandaloneTimer(){
-  let stDur=settings.intervalDur, stRemaining=settings.intervalDur, stRunning=false, stInterval=null;
   const circ=2*Math.PI*54;
-
-  function render(){
-    const m=Math.floor(stRemaining/60),s=stRemaining%60;
-    const pct=stDur>0?stRemaining/stDur:0;
-    const offset=circ*(1-pct);
-    const col=pct>.5?'#00e676':pct>.25?'#ffd740':'#ef5350';
-    document.getElementById('timer-sheet-body').innerHTML=`
-      <div style="text-align:center;padding:10px 0 20px;">
-        <div style="position:relative;width:136px;height:136px;margin:0 auto 20px;">
-          <svg width="136" height="136" viewBox="0 0 136 136" style="transform:rotate(-90deg);">
-            <circle cx="68" cy="68" r="54" fill="none" stroke="var(--border)" stroke-width="7"/>
-            <circle cx="68" cy="68" r="54" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round"
-              stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" style="transition:stroke-dashoffset .8s linear;"/>
-          </svg>
-          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:900;letter-spacing:-1px;color:${col};">${m}:${String(s).padStart(2,'0')}</div>
-        </div>
-        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:18px;">
-          ${[60,90,120,180].map(v=>`<button onclick="(function(){stDur=${v};stRemaining=${v};stRunning=false;clearInterval(stInterval);render();})()" style="padding:7px 14px;border-radius:20px;border:1px solid ${stDur===v?'var(--green)':'var(--border)'};background:${stDur===v?'var(--green-dim)':'var(--s2)'};color:${stDur===v?'var(--green)':'var(--muted)'};font-size:13px;font-weight:700;cursor:pointer;">${v}s</button>`).join('')}
-        </div>
-        <div style="display:flex;align-items:center;justify-content:center;gap:16px;">
-          <button onclick="(function(){stRemaining=stDur;stRunning=false;clearInterval(stInterval);render();})()" style="width:48px;height:48px;border-radius:50%;background:var(--s2);border:1px solid var(--border);cursor:pointer;font-size:20px;">↺</button>
-          <button onclick="(function(){if(stRunning){stRunning=false;clearInterval(stInterval);}else{stRunning=true;stInterval=setInterval(function(){stRemaining--;render();if(stRemaining<=0){clearInterval(stInterval);stRunning=false;playBeep();if(navigator.vibrate)navigator.vibrate([200,100,200]);toast('⏰ タイマー終了！');}},1000);}render();})()"
-            style="width:68px;height:68px;border-radius:50%;background:${stRunning?'#ef5350':'var(--green)'};border:none;cursor:pointer;font-size:28px;box-shadow:0 4px 18px ${stRunning?'rgba(239,83,80,.4)':'var(--green-glow)'};">${stRunning?'⏸':'▶'}</button>
-          <div style="width:48px;"></div>
-        </div>
-      </div>`;
-    // make stDur/stRemaining/stRunning/stInterval accessible in inline handlers
-    window._st={stDur,stRemaining,stRunning,stInterval};
-  }
-
-  // Slight hack: rewrite render as a simpler approach using the sheet body
   const body=document.getElementById('timer-sheet-body');
+  clearInterval(_standaloneTimerInt);
   let _dur=settings.intervalDur, _rem=settings.intervalDur, _run=false, _int=null;
 
   function renderT(){
@@ -2572,6 +2838,7 @@ function openStandaloneTimer(){
           _rem--; renderT();
           if(_rem<=0){ clearInterval(_int);_run=false;playBeep();if(navigator.vibrate)navigator.vibrate([200,100,200]);toast('⏰ タイマー終了！'); }
         },1000);
+        _standaloneTimerInt=_int;
         renderT();
       }
     });
@@ -2886,6 +3153,121 @@ async function shareImg(){
 }
 
 // ═══════════════════════════════════════════════
+// DATA BACKUP / RESTORE
+// ═══════════════════════════════════════════════
+function openBackup(){
+  renderBackupStatus();
+  const pa=document.getElementById('backup-paste'); if(pa) pa.value='';
+  openM('m-backup');
+}
+
+function renderBackupStatus(){
+  const el=document.getElementById('backup-status');
+  if(!el) return;
+  let storageOK=false;
+  try{ localStorage.setItem('fl_test','1'); localStorage.removeItem('fl_test'); storageOK=true; }catch{}
+  const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  // any recoverable leftovers?
+  const corrupt=[];
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);
+      if(k&&k.startsWith('fl_corrupt_')) corrupt.push(k.replace('fl_corrupt_',''));
+    }
+  }catch{}
+  el.innerHTML=`
+    <div>アプリのバージョン：<strong>${APP_VERSION}</strong></div>
+    <div>記録件数：<strong style="color:${workouts.length?'var(--green)':'var(--red)'};">${workouts.length} 件</strong></div>
+    <div>体組成：<strong>${bodyMetrics.length} 件</strong>　メニュー：<strong>${menus.length} 件</strong></div>
+    <div>端末への保存：<strong style="color:${storageOK?'var(--green)':'var(--red)'};">${storageOK?'利用可能':'利用不可（プライベートモード？）'}</strong></div>
+    <div>表示元アドレス：<strong style="word-break:break-all;font-size:11px;">${location.origin}${location.pathname}</strong></div>
+    <div>ホーム画面アプリ：<strong>${standalone?'はい':'いいえ（ブラウザ表示）'}</strong></div>
+    ${corrupt.length?`<div style="color:var(--yellow);margin-top:4px;">⚠️ 壊れたデータを検出：${corrupt.join(', ')}（復旧候補あり）</div>`:''}
+    ${!storageOK?`<div style="color:var(--red);margin-top:4px;">記録が保存されません。プライベートブラウズを解除してください。</div>`:''}`;
+}
+
+function buildBackupObject(){
+  return {
+    _app:'FitLog', _version:1, _exportedAt:new Date().toISOString(),
+    workouts, menus, bodyMetrics, bodyGoals, settings
+  };
+}
+
+function exportBackup(){
+  const json=JSON.stringify(buildBackupObject(),null,2);
+  const fname=`fitlog-backup-${today()}.json`;
+  try{
+    const blob=new Blob([json],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url; a.download=fname;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('バックアップを保存しました 💾');
+  }catch(err){
+    console.error(err);
+    toast('保存に失敗しました。「コピー」をお試しください','⚠️');
+  }
+}
+
+async function copyBackup(){
+  const json=JSON.stringify(buildBackupObject());
+  try{
+    await navigator.clipboard.writeText(json);
+    toast('バックアップをコピーしました 📋');
+  }catch{
+    // clipboard API unavailable (iOS non-HTTPS): show it for manual copy
+    const pa=document.getElementById('backup-paste');
+    if(pa){ pa.value=json; pa.select(); toast('下の欄に出力しました。長押しでコピーしてください','ℹ️'); }
+  }
+}
+
+function importBackupFile(input){
+  const f=input.files&&input.files[0];
+  if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ applyBackup(r.result); input.value=''; };
+  r.onerror=()=>{ toast('ファイルを読み込めませんでした','⚠️'); input.value=''; };
+  r.readAsText(f);
+}
+
+function importBackupText(){
+  const pa=document.getElementById('backup-paste');
+  if(!pa||!pa.value.trim()){ toast('バックアップのテキストを貼り付けてください','⚠️'); return; }
+  applyBackup(pa.value);
+}
+
+function applyBackup(text){
+  let data;
+  try{ data=JSON.parse(text); }
+  catch{ toast('バックアップの形式が正しくありません','⚠️'); return; }
+  if(!data||typeof data!=='object'||(!Array.isArray(data.workouts)&&!Array.isArray(data.bodyMetrics))){
+    toast('FitLogのバックアップではないようです','⚠️'); return;
+  }
+  const inW=Array.isArray(data.workouts)?data.workouts.length:0;
+  const inB=Array.isArray(data.bodyMetrics)?data.bodyMetrics.length:0;
+  openConfirm(
+    `記録 ${inW}件・体組成 ${inB}件 を復元します。現在のデータ（記録 ${workouts.length}件）は上書きされます。`,
+    ()=>{
+      // safety net: stash the current data before overwriting
+      try{ localStorage.setItem('fl_prerestore',JSON.stringify(buildBackupObject())); }catch{}
+      if(Array.isArray(data.workouts)){ workouts=data.workouts; saveWorkouts(); }
+      if(Array.isArray(data.menus)&&data.menus.length){ menus=data.menus; saveMenus(); }
+      if(Array.isArray(data.bodyMetrics)){ bodyMetrics=data.bodyMetrics; saveBodyMetrics(); }
+      if(data.bodyGoals&&typeof data.bodyGoals==='object'){ bodyGoals=data.bodyGoals; _persistBodyGoals(); }
+      if(data.settings&&typeof data.settings==='object'){
+        settings={...settings,...data.settings};
+        saveSettings(); applyTheme(settings.theme||'dark');
+      }
+      closeM('m-del'); closeM('m-backup');
+      goTo('home');
+      toast(`復元しました（記録 ${workouts.length}件）✅`);
+    },
+    {title:'復元の確認', okLabel:'復元する', danger:false}
+  );
+}
+
+// ═══════════════════════════════════════════════
 // DEV: SEED DEMO DATA  (console で seedDemo() を実行)
 // ═══════════════════════════════════════════════
 function seedDemo(){
@@ -2899,38 +3281,38 @@ function seedDemo(){
   ];
   const wo=[
     {id:'w1',date:'2026-06-17',duration:55,calories:380,exercises:[
-      {name:'ベンチプレス',part:'胸',sets:[{weight:80,reps:8},{weight:80,reps:7},{weight:75,reps:10}]},
-      {name:'インクラインダンベルプレス',part:'胸',sets:[{weight:24,reps:10},{weight:24,reps:10}]},
-      {name:'ケーブルフライ',part:'胸',sets:[{weight:15,reps:12},{weight:15,reps:12}]},
+      {name:'ベンチプレス',part:'chest',sets:[{weight:80,reps:8},{weight:80,reps:7},{weight:75,reps:10}]},
+      {name:'インクラインダンベルプレス',part:'chest',sets:[{weight:24,reps:10},{weight:24,reps:10}]},
+      {name:'ケーブルフライ',part:'chest',sets:[{weight:15,reps:12},{weight:15,reps:12}]},
     ]},
     {id:'w2',date:'2026-06-15',duration:50,calories:355,exercises:[
-      {name:'スクワット',part:'脚',sets:[{weight:100,reps:5},{weight:100,reps:5},{weight:95,reps:8}]},
-      {name:'レッグプレス',part:'脚',sets:[{weight:180,reps:12},{weight:180,reps:10}]},
-      {name:'ルーマニアンデッドリフト',part:'脚',sets:[{weight:80,reps:10},{weight:80,reps:10}]},
+      {name:'スクワット',part:'legs',sets:[{weight:100,reps:5},{weight:100,reps:5},{weight:95,reps:8}]},
+      {name:'レッグプレス',part:'legs',sets:[{weight:180,reps:12},{weight:180,reps:10}]},
+      {name:'ルーマニアンデッドリフト',part:'legs',sets:[{weight:80,reps:10},{weight:80,reps:10}]},
     ]},
     {id:'w3',date:'2026-06-13',duration:45,calories:310,exercises:[
-      {name:'デッドリフト',part:'背中',sets:[{weight:120,reps:5},{weight:120,reps:5},{weight:110,reps:8}]},
-      {name:'懸垂',part:'背中',sets:[{weight:0,reps:10},{weight:0,reps:9},{weight:0,reps:8}]},
-      {name:'シーテッドロウ',part:'背中',sets:[{weight:70,reps:10},{weight:70,reps:10}]},
+      {name:'デッドリフト',part:'back',sets:[{weight:120,reps:5},{weight:120,reps:5},{weight:110,reps:8}]},
+      {name:'懸垂',part:'back',sets:[{weight:0,reps:10},{weight:0,reps:9},{weight:0,reps:8}]},
+      {name:'シーテッドロウ',part:'back',sets:[{weight:70,reps:10},{weight:70,reps:10}]},
     ]},
     {id:'w4',date:'2026-06-11',type:'running',duration:35,calories:420,distance:5.2,exercises:[]},
     {id:'w5',date:'2026-06-10',duration:60,calories:410,exercises:[
-      {name:'ベンチプレス',part:'胸',sets:[{weight:82.5,reps:6},{weight:80,reps:8},{weight:77.5,reps:10}]},
-      {name:'ショルダープレス',part:'肩',sets:[{weight:50,reps:8},{weight:50,reps:8},{weight:47.5,reps:10}]},
-      {name:'サイドレイズ',part:'肩',sets:[{weight:12,reps:15},{weight:12,reps:15}]},
+      {name:'ベンチプレス',part:'chest',sets:[{weight:82.5,reps:6},{weight:80,reps:8},{weight:77.5,reps:10}]},
+      {name:'ショルダープレス',part:'shoulders',sets:[{weight:50,reps:8},{weight:50,reps:8},{weight:47.5,reps:10}]},
+      {name:'サイドレイズ',part:'shoulders',sets:[{weight:12,reps:15},{weight:12,reps:15}]},
     ]},
     {id:'w6',date:'2026-06-07',duration:50,calories:350,exercises:[
-      {name:'スクワット',part:'脚',sets:[{weight:102.5,reps:5},{weight:100,reps:6},{weight:97.5,reps:8}]},
-      {name:'ハックスクワット',part:'脚',sets:[{weight:120,reps:10},{weight:120,reps:10}]},
-      {name:'カーフレイズ',part:'脚',sets:[{weight:60,reps:20},{weight:60,reps:20}]},
+      {name:'スクワット',part:'legs',sets:[{weight:102.5,reps:5},{weight:100,reps:6},{weight:97.5,reps:8}]},
+      {name:'ハックスクワット',part:'legs',sets:[{weight:120,reps:10},{weight:120,reps:10}]},
+      {name:'カーフレイズ',part:'legs',sets:[{weight:60,reps:20},{weight:60,reps:20}]},
     ]},
     {id:'w7',date:'2026-06-04',duration:45,calories:320,exercises:[
-      {name:'デッドリフト',part:'背中',sets:[{weight:122.5,reps:5},{weight:120,reps:5},{weight:115,reps:8}]},
-      {name:'ラットプルダウン',part:'背中',sets:[{weight:75,reps:10},{weight:75,reps:10},{weight:70,reps:12}]},
+      {name:'デッドリフト',part:'back',sets:[{weight:122.5,reps:5},{weight:120,reps:5},{weight:115,reps:8}]},
+      {name:'ラットプルダウン',part:'back',sets:[{weight:75,reps:10},{weight:75,reps:10},{weight:70,reps:12}]},
     ]},
     {id:'w8',date:'2026-05-31',duration:30,calories:280,exercises:[
-      {name:'ベンチプレス',part:'胸',sets:[{weight:77.5,reps:8},{weight:75,reps:10},{weight:72.5,reps:12}]},
-      {name:'ディップス',part:'胸',sets:[{weight:0,reps:12},{weight:0,reps:12}]},
+      {name:'ベンチプレス',part:'chest',sets:[{weight:77.5,reps:8},{weight:75,reps:10},{weight:72.5,reps:12}]},
+      {name:'ディップス',part:'chest',sets:[{weight:0,reps:12},{weight:0,reps:12}]},
     ]},
   ];
   LS.set('bodyMetrics',bm); bodyMetrics=bm;
@@ -2944,6 +3326,23 @@ function seedDemo(){
 // ═══════════════════════════════════════════════
 renderHome();
 checkWorkoutReminder();
+warnIfUnsafeOrigin();
+
+// Opening the .html file directly (file:// or a OneDrive/Files temp copy) ties the
+// saved records to that exact file path — they vanish the next time it is re-opened
+// from anywhere else. Warn loudly, because the loss is silent otherwise.
+function warnIfUnsafeOrigin(){
+  if(location.protocol!=='file:') return;
+  const bar=document.createElement('div');
+  bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9999;background:#ef5350;color:#fff;'+
+    'padding:10px 14px;font-size:12px;line-height:1.6;text-align:center;font-weight:700;';
+  bar.innerHTML='⚠️ ファイルを直接開いています。この状態では記録が保存されない／消えることがあります。'+
+    '<br><span style="font-weight:400;">サーバー経由のアドレス（http〜）で開いてください。</span>'+
+    '<button style="margin-left:8px;background:rgba(0,0,0,.25);border:none;color:#fff;'+
+    'border-radius:6px;padding:3px 10px;font-size:11px;cursor:pointer;">閉じる</button>';
+  bar.querySelector('button').onclick=()=>bar.remove();
+  document.body.appendChild(bar);
+}
 // Handle today-start button (dynamically added)
 document.getElementById('s-home').addEventListener('click',e=>{
   if(e.target.id==='today-start-btn') openStartModal();
