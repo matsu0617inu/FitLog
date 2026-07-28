@@ -667,7 +667,7 @@ const KNOWN_EX   = [
 // STATE & PERSISTENCE
 // ═══════════════════════════════════════════════
 // Bump on every deploy so the device can be checked against the published version.
-const APP_VERSION='2026.07.28';
+const APP_VERSION='2026.07.28-2';
 
 let _lsFailWarned=false;
 const LS = {
@@ -2434,9 +2434,23 @@ function renderWorkoutScreen(){
   if(disp) disp.textContent=fmtSec(getSetTimerDur());
 }
 
-let setTimerInterval=null, setTimerRemain=0;
+// Countdowns are anchored to a wall-clock end time, never to a tick counter:
+// phones suspend setInterval when the screen locks or the app is backgrounded,
+// which would otherwise freeze the countdown for exactly that long.
+let setTimerInterval=null, setTimerEndAt=0;
+function setTimerRemain(){ return Math.max(0,Math.ceil((setTimerEndAt-Date.now())/1000)); }
 function getSetTimerDur(){ return settings.setTimerDur||60; }
 function fmtSec(sec){ const m=Math.floor(sec/60),s=sec%60; return `${m}:${String(s).padStart(2,'0')}`; }
+
+// Fires even when the app was in the background while the timer ran out.
+function alarm(msg){
+  playBeep();
+  if(navigator.vibrate) navigator.vibrate([200,100,200]);
+  toast(msg);
+  if(document.hidden&&settings.notifyEnabled&&'Notification' in window&&Notification.permission==='granted'){
+    try{ new Notification('FitLog 💪',{body:msg,icon:'./icon-192.png',tag:'fitlog-timer',renotify:true}); }catch{}
+  }
+}
 
 function setSetTimerDur(sec){
   if(!sec||sec<5) return;
@@ -2465,16 +2479,16 @@ function toggleSetTimer(){
   if(sessionData.currentRestStart===null){
     // start rest countdown
     sessionData.currentRestStart=Date.now();
-    setTimerRemain=getSetTimerDur();
+    setTimerEndAt=Date.now()+getSetTimerDur()*1000;
     const btn=document.getElementById('set-timer-btn');
     if(btn){ btn.textContent='■ 休憩終了'; btn.style.background='#ef5350'; btn.style.color='#fff'; }
     updateSetTimerUI();
     clearInterval(setTimerInterval);
+    // sub-second tick so expiry lands promptly once the app is foregrounded again
     setTimerInterval=setInterval(()=>{
-      setTimerRemain--;
       updateSetTimerUI();
-      if(setTimerRemain<=0) endSetTimer(true);
-    },1000);
+      if(setTimerRemain()<=0) endSetTimer(true);
+    },250);
   } else {
     endSetTimer(false);
   }
@@ -2489,18 +2503,16 @@ function endSetTimer(finished){
   const btn=document.getElementById('set-timer-btn');
   const disp=document.getElementById('set-timer-display');
   if(btn){ btn.textContent='▶ 休憩開始'; btn.style.background='#00e676'; btn.style.color='#000'; }
-  if(finished){
-    playBeep(); if(navigator.vibrate) navigator.vibrate([200,100,200]);
-    toast('⏰ 休憩終了！次のセットへ');
-  }
+  if(finished) alarm('⏰ 休憩終了！次のセットへ');
   if(disp){ disp.textContent=fmtSec(getSetTimerDur()); disp.style.color=''; }
 }
 
 function updateSetTimerUI(){
   const disp=document.getElementById('set-timer-display');
   if(!disp) return;
-  disp.textContent=fmtSec(Math.max(setTimerRemain,0));
-  const pct=getSetTimerDur()>0?setTimerRemain/getSetTimerDur():0;
+  const rem=setTimerRemain();
+  disp.textContent=fmtSec(rem);
+  const pct=getSetTimerDur()>0?rem/getSetTimerDur():0;
   disp.style.color=pct>.5?'#00e676':pct>.25?'#ffd740':'#ef5350';
 }
 
@@ -2754,23 +2766,22 @@ function confirmAddEx(){
 // ═══════════════════════════════════════════════
 // TIMER
 // ═══════════════════════════════════════════════
-let timerState={interval:null,remaining:0,total:0,running:false};
+let timerState={interval:null,endAt:0,total:0,running:false};
+function timerRemain(){ return Math.max(0,Math.ceil((timerState.endAt-Date.now())/1000)); }
 
 function startTimer(dur){
   stopTimer();
-  timerState.total=dur; timerState.remaining=dur; timerState.running=true;
+  timerState.total=dur; timerState.endAt=Date.now()+dur*1000; timerState.running=true;
   document.getElementById('timer-widget').classList.add('visible');
   updateTimerDisplay();
   timerState.interval=setInterval(()=>{
-    timerState.remaining--;
     updateTimerDisplay();
-    if(timerState.remaining<=0){
+    if(timerRemain()<=0){
       clearInterval(timerState.interval); timerState.running=false;
-      playBeep(); if(navigator.vibrate) navigator.vibrate([200,100,200]);
-      toast('⏰ インターバル終了！次のセットへ');
+      alarm('⏰ インターバル終了！次のセットへ');
       setTimeout(()=>document.getElementById('timer-widget').classList.remove('visible'),2500);
     }
-  },1000);
+  },250);
 }
 
 function stopTimer(){
@@ -2781,9 +2792,10 @@ function stopTimer(){
 function setTimerDur(s){ settings.intervalDur=s; saveSettings(); if(timerState.running) startTimer(s); }
 
 function updateTimerDisplay(){
-  const m=Math.floor(timerState.remaining/60),s=timerState.remaining%60;
+  const rem=timerRemain();
+  const m=Math.floor(rem/60),s=rem%60;
   document.getElementById('timer-display').textContent=`${m}:${String(s).padStart(2,'0')}`;
-  const pct=timerState.total>0?timerState.remaining/timerState.total:0;
+  const pct=timerState.total>0?rem/timerState.total:0;
   const offset=125.66*(1-pct);
   document.getElementById('timer-arc').style.strokeDashoffset=offset;
   const col=pct>.5?'var(--green)':pct>.25?'#ffd740':'#ef5350';
@@ -2796,11 +2808,15 @@ function openStandaloneTimer(){
   const circ=2*Math.PI*54;
   const body=document.getElementById('timer-sheet-body');
   clearInterval(_standaloneTimerInt);
-  let _dur=settings.intervalDur, _rem=settings.intervalDur, _run=false, _int=null;
+  // _rem holds the remaining seconds while paused; _endAt anchors it while running,
+  // so a locked screen or a backgrounded app cannot stall the countdown.
+  let _dur=settings.intervalDur, _rem=settings.intervalDur, _run=false, _int=null, _endAt=0;
+  const remain=()=>_run?Math.max(0,Math.ceil((_endAt-Date.now())/1000)):_rem;
 
   function renderT(){
-    const m2=Math.floor(_rem/60),s2=_rem%60;
-    const pct2=_dur>0?_rem/_dur:0;
+    const cur=remain();
+    const m2=Math.floor(cur/60),s2=cur%60;
+    const pct2=_dur>0?cur/_dur:0;
     const off2=(circ*(1-pct2)).toFixed(2);
     const col2=pct2>.5?'#00e676':pct2>.25?'#ffd740':'#ef5350';
     body.innerHTML=`<div style="text-align:center;padding:10px 0 20px;">
@@ -2831,13 +2847,15 @@ function openStandaloneTimer(){
     });
     body.querySelector('#t-reset').addEventListener('click',()=>{ _rem=_dur;_run=false;clearInterval(_int);renderT(); });
     body.querySelector('#t-startstop').addEventListener('click',()=>{
-      if(_run){ _run=false;clearInterval(_int);renderT(); }
+      if(_run){ _rem=remain(); _run=false; clearInterval(_int); renderT(); }
       else {
+        if(_rem<=0) _rem=_dur;          // restarting after it ran out
+        _endAt=Date.now()+_rem*1000;
         _run=true;
         _int=setInterval(()=>{
-          _rem--; renderT();
-          if(_rem<=0){ clearInterval(_int);_run=false;playBeep();if(navigator.vibrate)navigator.vibrate([200,100,200]);toast('⏰ タイマー終了！'); }
-        },1000);
+          renderT();
+          if(remain()<=0){ clearInterval(_int); _run=false; _rem=0; alarm('⏰ タイマー終了！'); }
+        },250);
         _standaloneTimerInt=_int;
         renderT();
       }
@@ -3327,6 +3345,24 @@ function seedDemo(){
 renderHome();
 checkWorkoutReminder();
 warnIfUnsafeOrigin();
+
+// Coming back from a locked screen / another app: the countdowns are anchored to
+// wall-clock time, so re-sync at once instead of waiting for the next tick.
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) return;
+  if(sessionData&&sessionData.currentRestStart!==null){
+    updateSetTimerUI();
+    if(setTimerRemain()<=0) endSetTimer(true);
+  }
+  if(timerState.running){
+    updateTimerDisplay();
+    if(timerRemain()<=0){
+      clearInterval(timerState.interval); timerState.running=false;
+      alarm('⏰ インターバル終了！次のセットへ');
+      setTimeout(()=>document.getElementById('timer-widget').classList.remove('visible'),2500);
+    }
+  }
+});
 
 // Opening the .html file directly (file:// or a OneDrive/Files temp copy) ties the
 // saved records to that exact file path — they vanish the next time it is re-opened
