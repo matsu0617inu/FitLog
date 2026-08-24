@@ -21,6 +21,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <title>FitLog</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
 :root {
   --bg:#0d0f12; --s1:#161a1f; --s2:#1e2329; --s3:#252b34;
@@ -87,7 +88,6 @@ select.field{cursor:pointer;}
 textarea.field{resize:none;min-height:72px;}
 .label{font-size:11px;font-weight:700;color:var(--muted);display:block;margin-bottom:5px;letter-spacing:.4px;}
 .form-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-.form-row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
 .form-group{margin-bottom:12px;}
 
 /* ── BUTTONS ── */
@@ -248,7 +248,6 @@ textarea.field{resize:none;min-height:72px;}
 .part-running  {background:#00bcd4;}
 .part-stretching{background:#ab47bc;}
 /* Goal colors */
-.goal-green{color:#00e676;} .goal-yellow{color:#ffd740;} .goal-red{color:#ef5350;}
 .goal-box{border:1px solid var(--border);border-radius:var(--r-sm);padding:12px;margin-bottom:8px;}
 .goal-box-green{border-color:rgba(0,230,118,.4);background:rgba(0,230,118,.07);}
 .goal-box-yellow{border-color:rgba(255,215,64,.4);background:rgba(255,215,64,.07);}
@@ -318,6 +317,7 @@ textarea.field{resize:none;min-height:72px;}
 <div id="s-workout"  class="screen"></div>
 <div id="s-progress" class="screen"></div>
 <div id="s-menu"     class="screen"></div>
+<div id="s-friends"  class="screen"></div>
 
 <!-- ── BOTTOM NAV ── -->
 <nav id="bottom-nav">
@@ -629,6 +629,48 @@ textarea.field{resize:none;min-height:72px;}
   </div>
 </div></div>
 
+<!-- Friend: share my summary -->
+<div id="m-friend-share" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">📤 自分の記録を共有</span><button class="btn btn-ghost" onclick="closeM('m-friend-share')">閉じる</button></div>
+  <div class="sheet-body">
+    <div class="form-group">
+      <label class="label">表示名（フレンドに見える名前）</label>
+      <input id="fr-myname" class="field" maxlength="20" placeholder="例: みかん">
+    </div>
+    <div id="fr-qr-wrap" style="text-align:center;margin-bottom:14px;"></div>
+    <div id="fr-share-note" style="font-size:11px;color:var(--muted);text-align:center;margin-bottom:14px;line-height:1.6;"></div>
+    <button class="btn btn-primary" style="margin-bottom:8px;" onclick="shareFriendLink()">📱 リンクを送る（LINE等）</button>
+    <button class="btn btn-secondary" style="margin-bottom:8px;" onclick="copyFriendLink()">📋 リンクをコピー</button>
+    <button class="btn btn-secondary" onclick="copyFriendCode()">🔢 コードだけコピー</button>
+    <p style="font-size:11px;color:var(--muted);margin-top:10px;line-height:1.6;">
+      共有されるのは、この画面に表示されている要約だけです。体重・体脂肪率・メモなどは含まれません。
+    </p>
+  </div>
+</div></div>
+
+<!-- Friend: add -->
+<div id="m-friend-add" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">➕ フレンドを追加</span><button class="btn btn-ghost" onclick="closeFriendAdd()">閉じる</button></div>
+  <div class="sheet-body">
+    <div id="fr-scan-wrap" style="margin-bottom:12px;"></div>
+    <button class="btn btn-secondary" id="fr-scan-btn" style="margin-bottom:14px;" onclick="toggleQrScan()">📷 QRコードを読み取る</button>
+    <div class="form-group">
+      <label class="label">またはリンク・コードを貼り付け</label>
+      <textarea id="fr-paste" class="field" placeholder="相手から届いたリンクかコードを貼り付け" style="min-height:80px;font-size:12px;"></textarea>
+    </div>
+    <button class="btn btn-primary" onclick="addFriendFromPaste()">追加する</button>
+  </div>
+</div></div>
+
+<!-- Friend: detail -->
+<div id="m-friend-detail" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title" id="fr-detail-title">フレンド</span><button class="btn btn-ghost" onclick="closeM('m-friend-detail')">閉じる</button></div>
+  <div class="sheet-body" id="fr-detail-body"></div>
+</div></div>
+
 <div id="toasts"></div>
 
 <script>
@@ -667,7 +709,7 @@ const KNOWN_EX   = [
 // STATE & PERSISTENCE
 // ═══════════════════════════════════════════════
 // Bump on every deploy so the device can be checked against the published version.
-const APP_VERSION='2026.07.28-2';
+const APP_VERSION='2026.07.28-3';
 
 let _lsFailWarned=false;
 const LS = {
@@ -707,13 +749,14 @@ let menus       = LS.get('menus', []);
 let settings    = LS.get('settings', {theme:'dark', intervalDur:90});
 let bodyMetrics = LS.get('bodyMetrics', []); // [{id,date,weight,height,bodyFat,muscleMass}]
 let bodyGoals   = LS.get('bodyGoals', {sex:'male',age:30,goal:'muscle',activity:1.55}); // goal settings
-let session     = null;
+let friends     = LS.get('friends', []); // [{id,n,s,mo,t,vol,d[],p[],rec}]
 
 function saveWorkouts()   { LS.set('workouts', workouts); }
 function saveMenus()      { LS.set('menus', menus); }
 function saveSettings()   { LS.set('settings', settings); }
 function saveBodyMetrics(){ LS.set('bodyMetrics', bodyMetrics); }
 function _persistBodyGoals(){ LS.set('bodyGoals', bodyGoals); }
+function saveFriends()    { LS.set('friends', friends); }
 
 // ─── seed default menus (no demo workout data) ───
 if (menus.length === 0) {
@@ -911,6 +954,7 @@ function goTo(s){
   if(s==='history')  renderHistory();
   if(s==='progress') renderProgress();
   if(s==='menu')     renderMenuPage();
+  if(s==='friends')  renderFriendsPage();
 }
 
 document.querySelectorAll('.nav-btn[data-s]').forEach(b=>b.addEventListener('click',()=>{
@@ -1340,7 +1384,6 @@ function renderTodayDone(w){
     </div>`;
   }
   const vol=calcVol(w.exercises||[]);
-  const part=dominantPart(w.exercises||[]);
   return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
     <span style="font-size:13px;font-weight:700;color:var(--green);">✅ 本日完了</span>
     <span style="font-size:13px;font-weight:800;color:var(--green);">${vol.toLocaleString()}kg</span>
@@ -1353,9 +1396,6 @@ function renderTodayDone(w){
 }
 
 function renderTodayEmpty(){
-  const todayDow=new Date().getDay();
-  // suggest menu by pattern
-  const recentMenuIds=workouts.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6).map(w=>w.menuId).filter(Boolean);
   return `<div style="text-align:center;padding:16px 0;">
     <div style="font-size:32px;margin-bottom:6px;">💪</div>
     <div style="font-weight:700;margin-bottom:2px;">今日はまだ記録がありません</div>
@@ -2055,6 +2095,14 @@ function renderMenuPage(){
     <div id="menu-list"></div>
 
     <div class="card" style="margin-top:18px;">
+      <div class="card-title">👥 フレンド</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.6;">
+        記録の要約をリンクやQRコードで友達と交換して、継続日数や自己ベストを比べられます。
+      </div>
+      <button class="btn btn-secondary" id="friends-btn">👥 フレンドを見る</button>
+    </div>
+
+    <div class="card" style="margin-top:18px;">
       <div class="card-title">💾 データ管理</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.6;">
         記録は端末内にのみ保存されます。機種変更や記録が消えるのを防ぐため、定期的にバックアップしてください。
@@ -2065,6 +2113,7 @@ function renderMenuPage(){
   </div>`;
   document.getElementById('create-menu-btn').addEventListener('click',()=>openEditMenu(null));
   document.getElementById('backup-btn').addEventListener('click',openBackup);
+  document.getElementById('friends-btn').addEventListener('click',()=>goTo('friends'));
   document.getElementById('undo-restore-btn')?.addEventListener('click',()=>{
     let raw=null;
     try{ raw=localStorage.getItem('fl_prerestore'); }catch{}
@@ -3171,6 +3220,372 @@ async function shareImg(){
 }
 
 // ═══════════════════════════════════════════════
+// FRIENDS  (offline exchange via link / code / QR)
+// ═══════════════════════════════════════════════
+// Nothing is uploaded anywhere: a compact summary is encoded into a string the
+// user hands to a friend themselves. The date list is capped so the payload
+// always stays inside a QR code's capacity, however long the app has been used.
+const FRIEND_MAX_DATES=90;
+
+function myDisplayName(){ return (settings.displayName||'').trim()||'名無し'; }
+
+function buildMySummary(){
+  const dates=[...new Set(workouts.map(w=>w.date))].sort().reverse().slice(0,FRIEND_MAX_DATES);
+  const prMap={};
+  workouts.forEach(w=>(w.exercises||[]).forEach(ex=>(ex.sets||[]).forEach(st=>{
+    const rm=calc1RM(st.weight||0,st.reps||0), wt=st.weight||0;
+    const cur=prMap[ex.name];
+    if(!cur) prMap[ex.name]=[rm,wt];
+    else { if(rm>cur[0]) cur[0]=rm; if(wt>cur[1]) cur[1]=wt; }
+  })));
+  const prs=Object.entries(prMap).filter(([,v])=>v[1]>0)
+    .sort((a,b)=>b[1][0]-a[1][0]).slice(0,8).map(([n,v])=>[n.slice(0,16),v[0],v[1]]);
+  const now=new Date();
+  const monthCount=workouts.filter(w=>{
+    const d=new Date(w.date+'T00:00:00');
+    return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth();
+  }).length;
+  return {
+    v:1, n:myDisplayName().slice(0,20),
+    s:calcWeeklyStreak(), mo:monthCount, t:workouts.length,
+    vol:Math.round(workouts.reduce((a,w)=>a+calcVol(w.exercises||[]),0)),
+    d:dates.map(x=>x.replace(/-/g,'').slice(2)),
+    p:prs, at:today()
+  };
+}
+
+function encodeSummary(o){
+  const b64=btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+  return b64.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+
+function decodeSummary(text){
+  try{
+    let s=String(text).trim();
+    const m=s.match(/[#&?]f=([A-Za-z0-9\-_]+)/);   // tolerate a whole URL being pasted
+    if(m) s=m[1];
+    s=s.replace(/\s+/g,'');
+    let b=s.replace(/-/g,'+').replace(/_/g,'/');
+    while(b.length%4) b+='=';
+    const o=JSON.parse(decodeURIComponent(escape(atob(b))));
+    if(!o||typeof o!=='object'||typeof o.n!=='string'||!Array.isArray(o.d)) return null;
+    return o;
+  }catch{ return null; }
+}
+
+function myShareCode(){ return encodeSummary(buildMySummary()); }
+function myShareLink(){ return location.origin+location.pathname+'#f='+myShareCode(); }
+
+// ── share sheet ──
+function openFriendShare(){
+  const nameIn=document.getElementById('fr-myname');
+  nameIn.value=settings.displayName||'';
+  nameIn.oninput=()=>{ settings.displayName=nameIn.value; saveSettings(); renderShareQR(); };
+  renderShareQR();
+  openM('m-friend-share');
+}
+
+function renderShareQR(){
+  const wrap=document.getElementById('fr-qr-wrap');
+  const note=document.getElementById('fr-share-note');
+  if(!wrap) return;
+  const sum=buildMySummary();
+  const code=encodeSummary(sum);
+  const link=location.origin+location.pathname+'#f='+code;
+  try{
+    if(typeof qrcode==='undefined') throw new Error('qr library not loaded');
+    const qr=qrcode(0,'L');
+    qr.addData(link);
+    qr.make();
+    wrap.innerHTML='<div style="display:inline-block;background:#fff;padding:10px;border-radius:10px;">'
+      +qr.createSvgTag({cellSize:3,margin:0})+'</div>';
+  }catch(err){
+    console.warn('[FitLog] QR生成不可:',err);
+    wrap.innerHTML='<div style="font-size:12px;color:var(--muted);background:var(--s2);padding:12px;border-radius:var(--r-xs);line-height:1.6;">'
+      +'記録が多いためQRコードにできませんでした。下のリンク共有をお使いください。</div>';
+  }
+  if(note) note.textContent=`${sum.n} ／ ${sum.t}回・${sum.d.length}日分・自己ベスト${sum.p.length}種目（${code.length}文字）`;
+}
+
+async function shareFriendLink(){
+  const link=myShareLink();
+  const text=`FitLogの記録を共有します 💪 ${myDisplayName()}`;
+  if(navigator.share){
+    try{ await navigator.share({title:'FitLog',text,url:link}); return; }catch{ return; }
+  }
+  copyFriendLink();
+}
+
+async function copyFriendLink(){
+  const link=myShareLink();
+  try{ await navigator.clipboard.writeText(link); toast('リンクをコピーしました 📋'); }
+  catch{ promptManualCopy(link); }
+}
+
+async function copyFriendCode(){
+  const code=myShareCode();
+  try{ await navigator.clipboard.writeText(code); toast('コードをコピーしました 📋'); }
+  catch{ promptManualCopy(code); }
+}
+
+function promptManualCopy(v){
+  const wrap=document.getElementById('fr-qr-wrap');
+  if(!wrap) return;
+  wrap.innerHTML=`<textarea class="field" style="min-height:90px;font-size:11px;" readonly>${v}</textarea>`;
+  wrap.querySelector('textarea').select();
+  toast('自動コピーできないため下に表示しました。長押しでコピーしてください','ℹ️');
+}
+
+// ── add friend ──
+function openFriendAdd(){
+  const pa=document.getElementById('fr-paste'); if(pa) pa.value='';
+  document.getElementById('fr-scan-wrap').innerHTML='';
+  document.getElementById('fr-scan-btn').textContent='📷 QRコードを読み取る';
+  openM('m-friend-add');
+}
+
+function closeFriendAdd(){ stopQrScan(); closeM('m-friend-add'); }
+
+function addFriendFromPaste(){
+  const pa=document.getElementById('fr-paste');
+  if(!pa||!pa.value.trim()){ toast('リンクかコードを貼り付けてください','⚠️'); return; }
+  if(addFriendFromCode(pa.value)){ closeFriendAdd(); renderFriendsPage(); }
+}
+
+function addFriendFromCode(text){
+  const o=decodeSummary(text);
+  if(!o){ toast('読み取れませんでした。コードが正しいか確認してください','⚠️'); return false; }
+  const name=String(o.n).slice(0,20);
+  const i=friends.findIndex(f=>f.n===name);
+  const rec={...o,n:name,id:i>=0?friends[i].id:'fr'+uid(),rec:today()};
+  if(i>=0){ friends[i]=rec; toast(`${name} の記録を更新しました 👥`); }
+  else { friends.push(rec); toast(`${name} をフレンドに追加しました 👥`); }
+  saveFriends();
+  return true;
+}
+
+function deleteFriend(id){
+  const f=friends.find(x=>x.id===id);
+  if(!f) return;
+  openConfirm(`「${f.n}」をフレンドから削除しますか？`,()=>{
+    friends=friends.filter(x=>x.id!==id);
+    saveFriends(); closeM('m-del'); closeM('m-friend-detail');
+    renderFriendsPage(); toast('削除しました','🗑️');
+  });
+}
+
+// ── QR scanning (BarcodeDetector; falls back to pasting) ──
+let _qrStream=null,_qrLoop=null;
+async function toggleQrScan(){
+  if(_qrStream){ stopQrScan(); return; }
+  const wrap=document.getElementById('fr-scan-wrap');
+  const btn=document.getElementById('fr-scan-btn');
+  if(!('BarcodeDetector' in window)){
+    wrap.innerHTML='<div style="font-size:12px;color:var(--muted);background:var(--s2);padding:11px;border-radius:var(--r-xs);line-height:1.6;">'
+      +'このブラウザはQRの読み取りに対応していません。相手にリンクを送ってもらい、下の欄に貼り付けてください。</div>';
+    return;
+  }
+  try{
+    _qrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+  }catch(err){
+    console.warn('[FitLog] カメラ利用不可:',err);
+    wrap.innerHTML='<div style="font-size:12px;color:var(--red);background:var(--s2);padding:11px;border-radius:var(--r-xs);line-height:1.6;">'
+      +'カメラを使えませんでした。ブラウザの権限設定を確認するか、リンクの貼り付けをお使いください。</div>';
+    _qrStream=null; return;
+  }
+  wrap.innerHTML='<video id="fr-video" playsinline muted style="width:100%;border-radius:var(--r-sm);background:#000;"></video>';
+  const video=document.getElementById('fr-video');
+  video.srcObject=_qrStream;
+  try{ await video.play(); }catch{}
+  if(btn) btn.textContent='■ 読み取りを停止';
+  const det=new BarcodeDetector({formats:['qr_code']});
+  _qrLoop=setInterval(async()=>{
+    if(!_qrStream) return;
+    try{
+      const codes=await det.detect(video);
+      if(codes&&codes.length){
+        const val=codes[0].rawValue;
+        if(decodeSummary(val)){
+          stopQrScan();
+          if(addFriendFromCode(val)){ closeFriendAdd(); renderFriendsPage(); }
+        }
+      }
+    }catch{}
+  },400);
+}
+
+function stopQrScan(){
+  clearInterval(_qrLoop); _qrLoop=null;
+  if(_qrStream){ _qrStream.getTracks().forEach(t=>t.stop()); _qrStream=null; }
+  const wrap=document.getElementById('fr-scan-wrap'); if(wrap) wrap.innerHTML='';
+  const btn=document.getElementById('fr-scan-btn'); if(btn) btn.textContent='📷 QRコードを読み取る';
+}
+
+// ── friends screen ──
+function friendDates(f){
+  return new Set((f.d||[]).map(x=>`20${x.slice(0,2)}-${x.slice(2,4)}-${x.slice(4,6)}`));
+}
+
+function renderFriendsPage(){
+  const el=document.getElementById('s-friends');
+  const me=buildMySummary();
+  el.innerHTML=`<div class="screen-header"><h1>フレンド</h1></div>
+  <div class="pad">
+    <div style="display:flex;gap:8px;margin-bottom:14px;">
+      <button class="btn btn-primary" style="flex:1;" id="fr-share-open">📤 自分を共有</button>
+      <button class="btn btn-secondary" style="flex:1;" id="fr-add-open">➕ 追加</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🏅 ランキング（今月の回数）</div>
+      ${renderFriendRanking(me)}
+    </div>
+
+    ${friends.length===0?`
+    <div class="card">
+      <div class="empty"><div class="empty-icon">👥</div>まだフレンドがいません<br>
+        <span style="font-size:12px;">「📤 自分を共有」でリンクを送り合い、<br>「➕ 追加」から取り込んでください</span></div>
+    </div>`:
+    `<div class="card">
+      <div class="card-title">👥 フレンド一覧（${friends.length}人）</div>
+      ${friends.map(f=>`<div class="hist-item" data-fid="${f.id}" style="cursor:pointer;">
+        <div class="hist-dot" style="background:var(--green-dim);"><span style="font-size:17px;">💪</span></div>
+        <div class="hist-info">
+          <div class="hist-date">${f.n}</div>
+          <div class="hist-meta">連続 ${f.s||0}週 ・ 今月 ${f.mo||0}回 ・ 通算 ${f.t||0}回</div>
+          <div class="hist-meta" style="color:var(--dim);">${(f.at||f.rec)?fmtDate(f.at||f.rec)+' 時点の記録':''}</div>
+        </div>
+        <div class="hist-vol">${(f.vol||0)>=1000?((f.vol||0)/1000).toFixed(1)+'t':(f.vol||0)+'kg'}</div>
+      </div>`).join('')}
+    </div>`}
+  </div>`;
+
+  el.querySelector('#fr-share-open').addEventListener('click',openFriendShare);
+  el.querySelector('#fr-add-open').addEventListener('click',openFriendAdd);
+  el.querySelectorAll('.hist-item[data-fid]').forEach(it=>
+    it.addEventListener('click',()=>showFriendDetail(it.dataset.fid)));
+}
+
+function renderFriendRanking(me){
+  const rows=[{n:me.n+'（あなた）',mo:me.mo,s:me.s,me:true},
+    ...friends.map(f=>({n:f.n,mo:f.mo||0,s:f.s||0,me:false}))]
+    .sort((a,b)=>b.mo-a.mo);
+  const medals=['🥇','🥈','🥉'];
+  return rows.map((r,i)=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;${i<rows.length-1?'border-bottom:1px solid var(--border);':''}">
+    <span style="font-size:16px;width:26px;text-align:center;">${medals[i]||(i+1)}</span>
+    <span style="flex:1;font-size:14px;font-weight:${r.me?'800':'600'};color:${r.me?'var(--green)':'var(--text)'};">${r.n}</span>
+    <span style="font-size:12px;color:var(--muted);">連続${r.s}週</span>
+    <span style="font-size:15px;font-weight:800;">${r.mo}<span style="font-size:11px;font-weight:400;">回</span></span>
+  </div>`).join('');
+}
+
+function showFriendDetail(id){
+  const f=friends.find(x=>x.id===id);
+  if(!f) return;
+  const me=buildMySummary();
+  const dset=friendDates(f);
+  _frCalId=f.id;
+  {  // open on the friend's latest training month, not necessarily this month
+    const latest=[...dset].sort().pop();
+    const base=latest?new Date(latest+'T00:00:00'):new Date();
+    _frCalY=base.getFullYear(); _frCalM=base.getMonth();
+  }
+  document.getElementById('fr-detail-title').textContent=`💪 ${f.n}`;
+  const cmp=(mine,theirs)=>{
+    const d=mine-theirs;
+    if(d===0) return '<span style="color:var(--muted);">同じ</span>';
+    return d>0?`<span class="up">あなたが +${d}</span>`:`<span class="dn">相手が +${-d}</span>`;
+  };
+  const volTxt=v=>v>=1000?(v/1000).toFixed(1)+'t':v+'kg';
+  document.getElementById('fr-detail-body').innerHTML=`
+    <div style="font-size:11px;color:var(--muted);margin-bottom:12px;">${(f.at||f.rec)?fmtDate(f.at||f.rec)+' 時点の記録':''}</div>
+
+    <div class="analysis-grid" style="margin-bottom:14px;">
+      <div class="a-box"><div class="a-label">連続週数</div><div class="a-val">${f.s||0}<span style="font-size:12px;">週</span></div>
+        <div class="a-change">${cmp(me.s,f.s||0)}</div></div>
+      <div class="a-box"><div class="a-label">今月の回数</div><div class="a-val">${f.mo||0}<span style="font-size:12px;">回</span></div>
+        <div class="a-change">${cmp(me.mo,f.mo||0)}</div></div>
+      <div class="a-box"><div class="a-label">通算セッション</div><div class="a-val">${f.t||0}</div>
+        <div class="a-change">${cmp(me.t,f.t||0)}</div></div>
+      <div class="a-box"><div class="a-label">総ボリューム</div><div class="a-val">${volTxt(f.vol||0)}</div>
+        <div class="a-change" style="color:var(--dim);">あなた ${volTxt(me.vol)}</div></div>
+    </div>
+
+    <div class="card-title">📅 トレーニングカレンダー</div>
+    <div id="fr-cal-host">${friendCalendarHTML(dset)}</div>
+
+    <div class="card-title" style="margin-top:16px;">🏆 自己ベスト</div>
+    ${(f.p&&f.p.length)?f.p.map(pr=>{
+      const name=pr[0], rm=pr[1], mw=pr[2];
+      const mine=me.p.find(x=>x[0]===name);
+      return `<div class="pr-item">
+        <div><div class="pr-name">${name}</div>
+          <div class="pr-sub">最大重量 ${mw}kg${mine?` ／ あなた ${mine[2]}kg`:''}</div></div>
+        <div style="text-align:right;">
+          <div class="pr-val" style="color:${mine&&mine[1]>=rm?'var(--muted)':'var(--green)'};">${rm}kg</div>
+          <div class="pr-sub">推定1RM</div></div>
+      </div>`;}).join(''):'<div class="empty" style="padding:14px;">記録なし</div>'}
+
+    <button class="btn btn-danger" style="margin-top:16px;" onclick="deleteFriend('${f.id}')">このフレンドを削除</button>`;
+  openM('m-friend-detail');
+}
+
+// Friend calendar keeps its own month cursor so past months stay reachable —
+// a friend's shared history is mostly older than the current month.
+let _frCalY=0,_frCalM=0,_frCalId=null;
+
+function friendCalShift(delta){
+  _frCalM+=delta;
+  if(_frCalM<0){ _frCalM=11; _frCalY--; }
+  if(_frCalM>11){ _frCalM=0; _frCalY++; }
+  const f=friends.find(x=>x.id===_frCalId);
+  const host=document.getElementById('fr-cal-host');
+  if(f&&host) host.innerHTML=friendCalendarHTML(friendDates(f));
+}
+
+function friendCalendarHTML(dset){
+  const y=_frCalY, mo=_frCalM;
+  const months=['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+  const first=new Date(y,mo,1).getDay();
+  const days=new Date(y,mo+1,0).getDate();
+  const total=Math.ceil((first+days)/7)*7;
+  let hit=0;
+  let g=`<div class="cal-header">
+    <span class="cal-month">${y}年 ${months[mo]}</span>
+    <div class="cal-nav">
+      <div class="cal-nav-btn" onclick="friendCalShift(-1)">‹</div>
+      <div class="cal-nav-btn" onclick="friendCalShift(1)">›</div>
+    </div>
+  </div><div class="cal-grid">`;
+  ['日','月','火','水','木','金','土'].forEach(d=>{ g+=`<div class="cal-dow">${d}</div>`; });
+  for(let i=0;i<total;i++){
+    if(i<first||i-first>=days){ g+='<div class="cal-day other"></div>'; continue; }
+    const day=i-first+1;
+    const ds=`${y}-${String(mo+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const on=dset.has(ds);
+    if(on) hit++;
+    g+=`<div class="cal-day">${on?'<div class="vol-bubble vol-m part-legs"></div>':''}<span class="cal-num">${day}</span></div>`;
+  }
+  g+='</div>';
+  g+=`<div style="font-size:11px;color:var(--muted);text-align:center;margin-top:6px;">この月のトレーニング：${hit}回</div>`;
+  return g;
+}
+
+// ── receiving a shared link ──
+function checkFriendLink(){
+  const m=location.hash.match(/^#f=([A-Za-z0-9\-_]+)/);
+  if(!m) return;
+  history.replaceState(null,'',location.pathname+location.search);
+  const o=decodeSummary(m[1]);
+  if(!o){ toast('リンクを読み取れませんでした','⚠️'); return; }
+  setTimeout(()=>{
+    openConfirm(`「${o.n}」さんの記録を受け取りました。フレンドに追加しますか？`,()=>{
+      if(addFriendFromCode(m[1])){ closeM('m-del'); goTo('friends'); }
+    },{title:'フレンドの追加',okLabel:'追加する',danger:false});
+  },500);
+}
+
+// ═══════════════════════════════════════════════
 // DATA BACKUP / RESTORE
 // ═══════════════════════════════════════════════
 function openBackup(){
@@ -3289,6 +3704,8 @@ function applyBackup(text){
 // DEV: SEED DEMO DATA  (console で seedDemo() を実行)
 // ═══════════════════════════════════════════════
 function seedDemo(){
+  const dev=location.hostname==="localhost"||location.hostname==="127.0.0.1";
+  if(!dev){ console.warn("[FitLog] seedDemo は開発環境専用です"); return; }
   const bm=[
     {id:'bm1',date:'2026-06-17',weight:73.9,height:172,bodyFat:17.4,muscleMass:55.4,intakeCalories:2650},
     {id:'bm2',date:'2026-06-14',weight:74.2,height:172,bodyFat:17.6,muscleMass:55.2,intakeCalories:2800},
@@ -3345,6 +3762,9 @@ function seedDemo(){
 renderHome();
 checkWorkoutReminder();
 warnIfUnsafeOrigin();
+checkFriendLink();
+// a friend link tapped while the app is already open only changes the hash
+window.addEventListener('hashchange',checkFriendLink);
 
 // Coming back from a locked screen / another app: the countdowns are anchored to
 // wall-clock time, so re-sync at once instead of waiting for the next tick.
