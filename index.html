@@ -48,7 +48,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0;}
 html,body{height:100%;overflow:hidden;}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);font-size:15px;}
-#app{display:flex;flex-direction:column;height:100dvh;max-width:500px;margin:0 auto;position:relative;}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:500px;margin:0 auto;position:relative;}
 
 /* ── SCREENS ── */
 .screen{display:none;flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding-bottom:76px;}
@@ -188,7 +188,7 @@ textarea.field{resize:none;min-height:72px;}
 .prev-hint{font-size:10px;color:var(--dim);padding:3px 12px;border-top:1px solid var(--border);}
 
 /* ── TIMER WIDGET ── */
-#timer-widget{position:fixed;top:0;left:0;right:0;max-width:500px;margin:0 auto;z-index:50;background:linear-gradient(135deg,rgba(0,40,20,.97),rgba(0,20,40,.97));backdrop-filter:blur(20px);border-bottom:1px solid var(--border);padding:12px 14px;transform:translateY(-100%);transition:transform .3s cubic-bezier(.4,0,.2,1);}
+#timer-widget{position:fixed;top:0;left:0;right:0;max-width:500px;margin:0 auto;z-index:50;background:linear-gradient(135deg,rgba(0,40,20,.97),rgba(0,20,40,.97));backdrop-filter:blur(20px);border-bottom:1px solid var(--border);padding:12px 14px;padding-top:calc(12px + env(safe-area-inset-top));transform:translateY(-100%);transition:transform .3s cubic-bezier(.4,0,.2,1);}
 #timer-widget.visible{transform:translateY(0);}
 .timer-ring{transform:rotate(-90deg);}
 .timer-ring circle{transition:stroke-dashoffset .6s linear;}
@@ -709,7 +709,7 @@ const KNOWN_EX   = [
 // STATE & PERSISTENCE
 // ═══════════════════════════════════════════════
 // Bump on every deploy so the device can be checked against the published version.
-const APP_VERSION='2026.07.28-3';
+const APP_VERSION='2026.07.28-4';
 
 let _lsFailWarned=false;
 const LS = {
@@ -2915,18 +2915,31 @@ function openStandaloneTimer(){
 }
 
 async function toggleNotification(){
-  if(!('Notification' in window)){ toast('このブラウザは通知に対応していません','⚠️'); return; }
+  // iOS exposes Notification only to a home-screen-installed PWA (16.4+); in a plain
+  // Safari tab the API is simply absent, so explain the install step instead of
+  // reporting an unsupported browser.
+  if(!('Notification' in window)){
+    if(isIOS()&&!isStandalone()){
+      toast('iPhoneでは、共有ボタン→「ホーム画面に追加」でアプリとして開くと通知を使えます','ℹ️');
+    } else if(isIOS()){
+      toast('iOS 16.4以降で通知に対応しています。iOSを更新してください','ℹ️');
+    } else {
+      toast('このブラウザは通知に対応していません','⚠️');
+    }
+    return;
+  }
   if(settings.notifyEnabled){
     settings.notifyEnabled=false; saveSettings();
     toast('通知をオフにしました 🔕');
     renderHome();
     return;
   }
-  const perm=await Notification.requestPermission();
+  let perm='denied';
+  try{ perm=await Notification.requestPermission(); }catch{}
   if(perm==='granted'){
     settings.notifyEnabled=true; saveSettings();
     toast('通知をオンにしました 🔔');
-    new Notification('FitLog 💪',{body:'通知が有効になりました！3日以上サボると教えてあげます😤',icon:'./icon-192.png'});
+    try{ new Notification('FitLog 💪',{body:'通知が有効になりました！3日以上サボると教えてあげます😤',icon:'./icon-192.png'}); }catch{}
   } else {
     toast('通知が許可されませんでした。ブラウザの設定を確認してください','⚠️');
   }
@@ -2946,9 +2959,43 @@ function checkWorkoutReminder(){
   new Notification('FitLog 💪',{body:`${days}日間トレーニングがありません。今日こそ記録しましょう！`,icon:'./icon-192.png'});
 }
 
-function playBeep(){
+// iOS starts every freshly created AudioContext in a suspended state unless it was
+// created inside a user gesture, so building a new one per beep — as this used to —
+// leaves every timer alarm silent on iPhone. Keep one context and unlock it on the
+// first tap, then reuse it for the rest of the session.
+let _audioCtx=null;
+
+function _ensureAudio(){
+  if(!_audioCtx){
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC) return null;
+    try{ _audioCtx=new AC(); }catch{ return null; }
+  }
+  if(_audioCtx.state==='suspended') _audioCtx.resume().catch(()=>{});
+  return _audioCtx;
+}
+
+function _unlockAudio(){
+  const c=_ensureAudio();
+  if(!c) return;
   try{
-    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    const o=c.createOscillator(), g=c.createGain();
+    g.gain.value=0;                 // silent blip: completes the unlock on iOS
+    o.connect(g); g.connect(c.destination);
+    o.start(); o.stop(c.currentTime+0.01);
+  }catch{}
+  if(c.state==='running'){
+    document.removeEventListener('touchend',_unlockAudio);
+    document.removeEventListener('click',_unlockAudio);
+  }
+}
+document.addEventListener('touchend',_unlockAudio,{passive:true});
+document.addEventListener('click',_unlockAudio);
+
+function playBeep(){
+  const ctx=_ensureAudio();
+  if(!ctx) return;
+  try{
     [880,1100,880].forEach((f,i)=>{
       const o=ctx.createOscillator(),g=ctx.createGain();
       o.connect(g);g.connect(ctx.destination);
@@ -3227,6 +3274,9 @@ async function shareImg(){
 // always stays inside a QR code's capacity, however long the app has been used.
 const FRIEND_MAX_DATES=90;
 
+function isIOS(){ return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1); }
+function isStandalone(){ return navigator.standalone===true||window.matchMedia('(display-mode: standalone)').matches; }
+
 function myDisplayName(){ return (settings.displayName||'').trim()||'名無し'; }
 
 function buildMySummary(){
@@ -3381,8 +3431,18 @@ async function toggleQrScan(){
   const wrap=document.getElementById('fr-scan-wrap');
   const btn=document.getElementById('fr-scan-btn');
   if(!('BarcodeDetector' in window)){
-    wrap.innerHTML='<div style="font-size:12px;color:var(--muted);background:var(--s2);padding:11px;border-radius:var(--r-xs);line-height:1.6;">'
-      +'このブラウザはQRの読み取りに対応していません。相手にリンクを送ってもらい、下の欄に貼り付けてください。</div>';
+    // iOS has no in-page QR decoding, but the stock Camera app scans a QR and opens
+    // the link — which lands back here through checkFriendLink(). Point them there.
+    wrap.innerHTML=isIOS()
+      ? '<div style="font-size:12px;color:var(--text);background:var(--s2);padding:12px;border-radius:var(--r-xs);line-height:1.8;">'
+        +'<strong>iPhoneでの読み取り方</strong><br>'
+        +'1. iPhone標準の<strong>カメラアプリ</strong>を開く<br>'
+        +'2. 相手のQRコードにかざす<br>'
+        +'3. 画面上部に出る通知をタップ<br>'
+        +'これでFitLogが開き、そのまま追加できます。<br>'
+        +'<span style="color:var(--muted);">リンクを送ってもらって下の欄に貼り付けてもOKです。</span></div>'
+      : '<div style="font-size:12px;color:var(--muted);background:var(--s2);padding:11px;border-radius:var(--r-xs);line-height:1.6;">'
+        +'このブラウザはQRの読み取りに対応していません。相手にリンクを送ってもらい、下の欄に貼り付けてください。</div>';
     return;
   }
   try{
@@ -3599,7 +3659,7 @@ function renderBackupStatus(){
   if(!el) return;
   let storageOK=false;
   try{ localStorage.setItem('fl_test','1'); localStorage.removeItem('fl_test'); storageOK=true; }catch{}
-  const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const standalone=isStandalone();
   // any recoverable leftovers?
   const corrupt=[];
   try{
@@ -3834,19 +3894,19 @@ window.addEventListener('appinstalled', () => {
 });
 
 function showInstallBanner(type) {
-  // Don't show if already in standalone mode
-  if (window.matchMedia('(display-mode: standalone)').matches) return;
-  if (navigator.standalone === true) return; // iOS standalone
+  if (isStandalone()) return;          // already installed
 
   const banner = document.getElementById('install-banner');
   if (!banner) return;
   banner.style.display = 'flex';
 
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  document.getElementById('install-msg').textContent = isIOS
-    ? '📲 Safariの共有ボタン → 「ホーム画面に追加」でインストールできます'
-    : '📲 このアプリをホーム画面に追加して、より快適に使えます';
-  document.getElementById('install-action-btn').style.display = isIOS ? 'none' : 'flex';
+  const ios = isIOS();
+  document.getElementById('install-msg').innerHTML = ios
+    ? '下の <strong>共有ボタン（□に↑）</strong> → <strong>「ホーム画面に追加」</strong><br>'
+      + '<span style="color:var(--muted);">アプリとして開くと、記録が消えにくくなり通知も使えます</span>'
+    : 'ホーム画面に追加すると、アプリとして快適に使えます';
+  // iOS has no programmatic install prompt — the user must use Safari's share sheet
+  document.getElementById('install-action-btn').style.display = ios ? 'none' : 'flex';
 }
 
 function hideInstallBanner() {
@@ -3864,11 +3924,9 @@ async function triggerInstall() {
 
 // Show iOS banner after 3 seconds if on iOS Safari and not installed
 window.addEventListener('load', () => {
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const isStandalone = navigator.standalone === true ||
-    window.matchMedia('(display-mode: standalone)').matches;
-  const dismissed = localStorage.getItem('fl_install_dismissed');
-  if (isIOS && !isStandalone && !dismissed) {
+  let dismissed = null;
+  try { dismissed = localStorage.getItem('fl_install_dismissed'); } catch {}
+  if (isIOS() && !isStandalone() && !dismissed) {
     setTimeout(() => showInstallBanner('ios'), 3000);
   }
 });
@@ -3876,7 +3934,7 @@ window.addEventListener('load', () => {
 
 <!-- ── INSTALL BANNER ── -->
 <div id="install-banner" style="
-  display:none; position:fixed; bottom:80px; left:50%; transform:translateX(-50%);
+  display:none; position:fixed; bottom:calc(80px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
   width:calc(100% - 28px); max-width:460px;
   background:var(--s2); border:1px solid var(--green); border-radius:16px;
   padding:14px 16px; z-index:999; align-items:center; gap:12px;
