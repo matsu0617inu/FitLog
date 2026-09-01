@@ -176,6 +176,8 @@ textarea.field{resize:none;min-height:72px;}
 .ex-card-name{font-size:14px;font-weight:700;}
 .set-header{display:grid;grid-template-columns:26px 1fr 1fr 1fr 42px;gap:6px;padding:5px 12px;font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.3px;border-top:1px solid var(--border);}
 .set-row{display:grid;grid-template-columns:26px 1fr 1fr 1fr 42px;gap:6px;padding:6px 12px;align-items:center;border-top:1px solid var(--border);}
+.set-header.lr,.set-row.lr{grid-template-columns:22px 1fr 1fr 1fr 1fr 38px;gap:4px;}
+.set-row.lr .set-in{font-size:13px;padding:7px 3px;}
 .set-row.done-row{background:rgba(0,230,118,.04);}
 .set-num{font-size:11px;color:var(--muted);text-align:center;font-weight:700;}
 .set-in{background:var(--s1);border:1px solid var(--border);border-radius:6px;padding:7px 5px;color:var(--text);font-size:14px;font-weight:600;text-align:center;width:100%;outline:none;font-family:inherit;min-height:36px;}
@@ -475,6 +477,8 @@ textarea.field{resize:none;min-height:72px;}
       </div>
       <div class="form-group"><label class="label">部位・内容</label><input id="str-areas" class="field" placeholder="例: 脚・股関節・肩"></div>
       <div class="form-group"><label class="label">メモ</label><input id="str-note" class="field" placeholder="種類、気づきなど"></div>
+      <button class="btn btn-secondary" type="button" onclick="openLoopTimer()" style="margin-bottom:4px;">🔁 ループタイマーを使う</button>
+      <p style="font-size:11px;color:var(--muted);line-height:1.6;">決めた秒数の運動と休憩を、止めるまで繰り返します。</p>
     </div>
     <div style="display:flex;gap:8px;margin-top:6px;">
       <button class="btn btn-secondary" style="flex:1;" onclick="closeM('m-start')">キャンセル</button>
@@ -671,6 +675,13 @@ textarea.field{resize:none;min-height:72px;}
   <div class="sheet-body" id="fr-detail-body"></div>
 </div></div>
 
+<!-- Loop timer (stretching / circuit) -->
+<div id="m-loop-timer" class="overlay"><div class="sheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><span class="sheet-title">🔁 ループタイマー</span><button class="btn btn-ghost" onclick="closeM('m-loop-timer')">閉じる</button></div>
+  <div class="sheet-body" id="loop-timer-body"></div>
+</div></div>
+
 <div id="toasts"></div>
 
 <script>
@@ -682,34 +693,82 @@ const PART_NAME  = {chest:'胸',back:'背中',legs:'脚',shoulders:'肩',arms:'�
 const PART_CLASS = {chest:'part-chest',back:'part-back',legs:'part-legs',shoulders:'part-shoulders',arms:'part-arms',core:'part-core',full:'part-full',running:'part-running',stretching:'part-stretching'};
 const PART_BADGE = {chest:'part-badge-chest',back:'part-badge-back',legs:'part-badge-legs',shoulders:'part-badge-shoulders',arms:'part-badge-arms',core:'part-badge-core',full:'part-badge-full',running:'part-badge-running',stretching:'part-badge-stretching'};
 const VOL_SIZE   = [[0,'vol-xs'],[1500,'vol-s'],[4000,'vol-m'],[8000,'vol-l'],[14000,'vol-xl']];
+// [名前, 部位, 種別]  種別: 'bw'=自重（体重が重量になる） / 'lr'=左右別に記録する種目
+const EX_BW='bw', EX_LR='lr';
 const KNOWN_EX   = [
-  // 胸
-  ['ベンチプレス','chest'],['インクラインベンチプレス','chest'],['ダンベルフライ','chest'],['ダンベルプレス','chest'],
-  ['ペックフライ','chest'],['チェストプレス','chest'],['ケーブルクロス','chest'],['ケーブルクロスオーバー','chest'],
-  ['スミスマシン・インクラインベンチプレス','chest'],['ディップス','chest'],
-  // 背中
-  ['デッドリフト','back'],['ラットプルダウン','back'],['プーリーロー','back'],['シーテッドロウ','back'],
-  ['ベントオーバーロー','back'],['バーベルロウ','back'],['チンニング（懸垂）','back'],['懸垂','back'],['チンアップ','back'],
-  // 脚
-  ['スクワット','legs'],['スミスマシン・バーベルスクワット','legs'],['レッグプレス','legs'],
-  ['レッグカール','legs'],['レッグエクステンション','legs'],['カーフレイズ','legs'],['ルーマニアンデッドリフト','legs'],
-  // 肩
-  ['ショルダープレス','shoulders'],['ダンベルショルダープレス','shoulders'],['サイドレイズ','shoulders'],
-  ['ラテラルレイズ','shoulders'],['フロントレイズ','shoulders'],['リアレイズ','shoulders'],
+  // ── 胸 ──
+  ['ベンチプレス','chest'],['インクラインベンチプレス','chest'],['デクラインベンチプレス','chest'],
+  ['ダンベルベンチプレス','chest'],['インクラインダンベルプレス','chest'],['ダンベルプレス','chest'],
+  ['ダンベルフライ','chest'],['インクラインダンベルフライ','chest'],['ペックフライ','chest'],
+  ['チェストプレス','chest'],['ケーブルフライ','chest'],['ケーブルクロス','chest'],['ケーブルクロスオーバー','chest'],
+  ['スミスマシン・インクラインベンチプレス','chest'],
+  ['ディップス','chest',EX_BW],['腕立て伏せ','chest',EX_BW],['ワイド腕立て伏せ','chest',EX_BW],
+  ['デクライン腕立て伏せ','chest',EX_BW],['プッシュアップバー','chest',EX_BW],
+
+  // ── 背中 ──
+  ['デッドリフト','back'],['ハーフデッドリフト','back'],['ラットプルダウン','back'],
+  ['ビハインドネックプルダウン','back'],['プーリーロー','back'],['シーテッドロウ','back'],
+  ['ベントオーバーロー','back'],['バーベルロウ','back'],['Tバーロウ','back'],
+  ['ダンベルロウ','back',EX_LR],['ワンハンドダンベルロウ','back',EX_LR],
+  ['チンニング（懸垂）','back',EX_BW],['懸垂','back',EX_BW],['チンアップ','back',EX_BW],
+  ['ワイドグリップ懸垂','back',EX_BW],['インバーテッドロウ','back',EX_BW],
+  ['シュラッグ','back'],['バックエクステンション','back',EX_BW],['グッドモーニング','back'],
+  ['プルオーバー','back'],
+
+  // ── 脚 ──
+  ['スクワット','legs'],['フロントスクワット','legs'],['ハックスクワット','legs'],
+  ['スミスマシン・バーベルスクワット','legs'],['レッグプレス','legs'],
+  ['レッグカール','legs'],['レッグエクステンション','legs'],['カーフレイズ','legs'],
+  ['シーテッドカーフレイズ','legs'],['ルーマニアンデッドリフト','legs'],
+  ['ブルガリアンスクワット','legs',EX_LR],['ランジ','legs',EX_LR],['ウォーキングランジ','legs',EX_LR],
+  ['ステップアップ','legs',EX_LR],['サイドランジ','legs',EX_LR],
+  ['ヒップスラスト','legs'],['ヒップアブダクション','legs'],['ヒップアダクション','legs'],
+  ['スクワット（自重）','legs',EX_BW],['ワイドスクワット','legs'],['シシースクワット','legs',EX_BW],
+
+  // ── 肩 ──
+  ['ショルダープレス','shoulders'],['ダンベルショルダープレス','shoulders'],
+  ['バーベルショルダープレス','shoulders'],['アーノルドプレス','shoulders'],
+  ['サイドレイズ','shoulders',EX_LR],['ラテラルレイズ','shoulders',EX_LR],
+  ['ケーブルサイドレイズ','shoulders',EX_LR],
+  ['フロントレイズ','shoulders',EX_LR],['リアレイズ','shoulders',EX_LR],
   ['ケーブルフェイスプル','shoulders'],['フェイスプル','shoulders'],
-  // 腕
-  ['バーベルカール','arms'],['アームカール','arms'],['ダンベルカール','arms'],['ハンマーカール','arms'],
-  ['ケーブルプレスダウン','arms'],['トライセプスプッシュダウン','arms'],['スカルクラッシャー','arms'],
-  ['アンダーグリップチンニング','arms'],
-  // 体幹
-  ['プランク','core'],['上体起こし','core'],['クランチ','core'],['レッグレイズ','core'],['ロシアンツイスト','core'],
+  ['アップライトロウ','shoulders'],['パイクプッシュアップ','shoulders',EX_BW],
+
+  // ── 腕 ──
+  ['バーベルカール','arms'],['EZバーカール','arms'],['アームカール','arms',EX_LR],
+  ['ダンベルカール','arms',EX_LR],['ハンマーカール','arms',EX_LR],
+  ['インクラインダンベルカール','arms',EX_LR],['コンセントレーションカール','arms',EX_LR],
+  ['プリーチャーカール','arms',EX_LR],['ケーブルカール','arms'],
+  ['ケーブルプレスダウン','arms'],['トライセプスプッシュダウン','arms'],
+  ['スカルクラッシャー','arms'],['フレンチプレス','arms'],
+  ['キックバック','arms',EX_LR],['ナローベンチプレス','arms'],
+  ['ナロー腕立て伏せ','arms',EX_BW],['ベンチディップス','arms',EX_BW],
+  ['アンダーグリップチンニング','arms',EX_BW],['リストカール','arms'],['リバースカール','arms'],
+
+  // ── 体幹 ──
+  ['プランク','core',EX_BW],['サイドプランク','core',EX_BW],['上体起こし','core',EX_BW],
+  ['クランチ','core',EX_BW],['ケーブルクランチ','core'],['レッグレイズ','core',EX_BW],
+  ['ハンギングレッグレイズ','core',EX_BW],['ロシアンツイスト','core'],
+  ['アブローラー','core',EX_BW],['マウンテンクライマー','core',EX_BW],
+  ['デッドバグ','core',EX_BW],['ヒップリフト','core',EX_BW],['バイシクルクランチ','core',EX_BW],
 ];
+
+// 自重種目 / 左右別種目の判定
+const _EX_META=(()=>{ const m={}; KNOWN_EX.forEach(([n,,k])=>{ if(k) m[n]=k; }); return m; })();
+function isBodyweightEx(name){ return _EX_META[name]===EX_BW; }
+function isUnilateralEx(name){ return _EX_META[name]===EX_LR; }
+
+// 自重種目で使う体重（最新の体組成記録 → 目標設定 → 既定値の順）
+function currentBodyWeight(){
+  const latest=bodyMetrics.length?[...bodyMetrics].filter(m=>m.weight).sort((a,b)=>b.date.localeCompare(a.date))[0]:null;
+  return latest?.weight||bodyGoals.bodyWeight||0;
+}
 
 // ═══════════════════════════════════════════════
 // STATE & PERSISTENCE
 // ═══════════════════════════════════════════════
 // Bump on every deploy so the device can be checked against the published version.
-const APP_VERSION='2026.07.28-4';
+const APP_VERSION='2026.07.28-5';
 
 let _lsFailWarned=false;
 const LS = {
@@ -779,19 +838,23 @@ function today(){ return ymd(new Date()); }
 
 function calcVol(exercises){
   if(!exercises||!exercises.length) return 0;
-  return exercises.reduce((s,ex)=>s+(ex.sets||[]).reduce((ss,st)=>ss+(st.weight||0)*(st.reps||0),0),0);
+  return exercises.reduce((s,ex)=>s+(ex.sets||[]).reduce((ss,st)=>ss+setVol(st),0),0);
 }
 function calc1RM(w,r){ return r<=0?0:r===1?w:Math.round(w*(1+r/30)); }
+// One set may hold a left and a right side (unilateral work); both count.
+function setVol(st){ return (st.weight||0)*(st.reps||0)+(st.weightR||0)*(st.repsR||0); }
+function setBest1RM(st){ return Math.max(calc1RM(st.weight||0,st.reps||0),calc1RM(st.weightR||0,st.repsR||0)); }
+function setMaxWeight(st){ return Math.max(st.weight||0,st.weightR||0); }
 function bestRM(exercises){
   let best=0;
-  (exercises||[]).forEach(ex=>(ex.sets||[]).forEach(st=>{const rm=calc1RM(st.weight||0,st.reps||0);if(rm>best)best=rm;}));
+  (exercises||[]).forEach(ex=>(ex.sets||[]).forEach(st=>{const rm=setBest1RM(st);if(rm>best)best=rm;}));
   return best;
 }
 function dominantPart(exercises){
   if(!exercises||!exercises.length) return 'full';
   const v={};
   exercises.forEach(ex=>{
-    const vol=(ex.sets||[]).reduce((s,st)=>s+(st.weight||0)*(st.reps||0),0);
+    const vol=(ex.sets||[]).reduce((s,st)=>s+setVol(st),0);
     v[ex.part]=(v[ex.part]||0)+vol;
   });
   return Object.entries(v).sort((a,b)=>b[1]-a[1])[0]?.[0]||'full';
@@ -1105,8 +1168,8 @@ function showDayDetail(ds,w){
       ${w.avgRestSec!=null?`<div class="a-box" style="flex:1;min-width:100px;"><div class="a-label">平均休憩</div><div class="a-val">${w.avgRestSec}秒</div></div>`:''}
     </div>`;
     (w.exercises||[]).forEach(ex=>{
-      const exVol=(ex.sets||[]).reduce((s,st)=>s+(st.weight||0)*(st.reps||0),0);
-      const _rms=(ex.sets||[]).map(st=>calc1RM(st.weight||0,st.reps||0));
+      const exVol=(ex.sets||[]).reduce((s,st)=>s+setVol(st),0);
+      const _rms=(ex.sets||[]).map(st=>setBest1RM(st));
       const best1rm=_rms.length?Math.max(..._rms):0;
       html+=`<div style="background:var(--s2);border-radius:var(--r-xs);padding:11px;margin-bottom:8px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
@@ -1202,7 +1265,7 @@ function renderHome(){
   // PRs
   const prMap={};
   workouts.forEach(w=>(w.exercises||[]).forEach(ex=>(ex.sets||[]).forEach(st=>{
-    const rm=calc1RM(st.weight||0,st.reps||0);
+    const rm=setBest1RM(st);
     const prev=prMap[ex.name];
     prMap[ex.name]={
       rm: prev?Math.max(prev.rm,rm):rm,
@@ -1230,6 +1293,7 @@ function renderHome(){
     <div class="header-actions">
       <div class="icon-btn" id="home-theme-btn" title="テーマ切替">${settings.theme==='dark'?'🌙':'☀️'}</div>
       <div class="icon-btn" id="home-notify-btn" title="通知設定">${settings.notifyEnabled?'🔔':'🔕'}</div>
+      <div class="icon-btn" id="home-loop-btn" title="ループタイマー">🔁</div>
       <div class="icon-btn" id="home-timer-btn" title="タイマー">⏱️</div>
     </div>
   </div>
@@ -1316,6 +1380,7 @@ function renderHome(){
   el.querySelector('#home-notify-btn').addEventListener('click',toggleNotification);
   // event: timer
   el.querySelector('#home-timer-btn').addEventListener('click',openStandaloneTimer);
+  el.querySelector('#home-loop-btn').addEventListener('click',openLoopTimer);
   // event: all history
   el.querySelector('#home-all-history')?.addEventListener('click',()=>goTo('history'));
   // event + draw: exercise weight progress
@@ -1563,9 +1628,9 @@ function buildCharts(){
 
   let wData,vData,rmData;
   if(graphEx){
-    wData  =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?Math.max(...ex.sets.map(s=>s.weight||0)):null; });
-    vData  =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?ex.sets.reduce((s,st)=>s+(st.weight||0)*(st.reps||0),0):null; });
-    rmData =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?Math.max(...ex.sets.map(s=>calc1RM(s.weight||0,s.reps||0))):null; });
+    wData  =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?Math.max(...ex.sets.map(s=>setMaxWeight(s))):null; });
+    vData  =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?ex.sets.reduce((s,st)=>s+setVol(st),0):null; });
+    rmData =filtered.map(w=>{ const ex=w.exercises.find(e=>e.name===graphEx); return (ex&&ex.sets.length)?Math.max(...ex.sets.map(s=>setBest1RM(s))):null; });
   } else {
     wData  =filtered.map(w=>{ const ws=w.exercises.flatMap(e=>e.sets.map(s=>s.weight||0)); return ws.length?Math.max(...ws):null; });
     vData  =filtered.map(w=>calcVol(w.exercises));
@@ -1583,7 +1648,7 @@ function buildCharts(){
   // part donut
   const partV={};
   filtered.forEach(w=>w.exercises.forEach(ex=>{
-    const v=ex.sets.reduce((s,st)=>s+(st.weight||0)*(st.reps||0),0);
+    const v=ex.sets.reduce((s,st)=>s+setVol(st),0);
     partV[ex.part]=(partV[ex.part]||0)+v;
   }));
   if(cp && Object.keys(partV).length>0){
@@ -2580,41 +2645,70 @@ function startElTimer(){
 function updateSessionVol(){
   const el=document.getElementById('session-vol');
   if(!el||!sessionData) return;
-  const vol=sessionData.exercises.reduce((s,ex)=>s+ex.sets.filter(st=>st.done).reduce((ss,st)=>ss+(st.weight||0)*(st.reps||0),0),0);
+  const vol=sessionData.exercises.reduce((s,ex)=>s+ex.sets.filter(st=>st.done).reduce((ss,st)=>ss+setVol(st),0),0);
   el.textContent=`総ボリューム: ${vol.toLocaleString()} kg`;
 }
 
 function renderLoggerCards(){
   const c=document.getElementById('logger-cards');
   if(!c||!sessionData) return;
+  const bw=currentBodyWeight();
   c.innerHTML=sessionData.exercises.map((ex,ei)=>{
     const prev=getPrev(ex.name);
     const maxW=getMaxWeight(ex.name);
+    const isBW=ex.bw??isBodyweightEx(ex.name);
+    const lr=ex.lr??isUnilateralEx(ex.name);
+    const prevTxt=s=>s.weightR!=null||s.repsR!=null
+      ? `L ${s.weight}kg×${s.reps} / R ${s.weightR||0}kg×${s.repsR||0}`
+      : `${s.weight}kg×${s.reps}`;
     return `<div class="ex-card fade-up">
       <div class="ex-card-head">
         <div>
           <div class="ex-card-name">${ex.name}${maxW>0?` <span style="font-size:11px;font-weight:700;color:var(--yellow);white-space:nowrap;">🏆 最大 ${maxW}kg</span>`:''}</div>
-          <div style="font-size:11px;color:${PART_COLOR[ex.part]};margin-top:1px;">${PART_NAME[ex.part]}</div>
+          <div style="font-size:11px;color:${PART_COLOR[ex.part]};margin-top:1px;">${PART_NAME[ex.part]}
+            ${isBW?`<span style="color:var(--blue);margin-left:6px;">自重 ${bw>0?bw+'kg':'未設定'}</span>`:''}</div>
         </div>
-        <button onclick="removeEx(${ei})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;padding:4px;">×</button>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button onclick="toggleExLR(${ei})" title="左右別に記録"
+            style="background:${lr?'var(--purple-dim)':'none'};border:1px solid ${lr?'var(--purple)':'var(--border)'};color:${lr?'var(--purple)':'var(--muted)'};border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">⇆ 左右</button>
+          <button onclick="removeEx(${ei})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;padding:4px;">×</button>
+        </div>
       </div>
+      ${isBW&&bw<=0?`<div class="prev-hint" style="color:var(--yellow);">体重が未登録です。分析タブの「体組成を記録」から登録すると自動で入ります。</div>`:''}
       ${prev?`<div class="prev-hint" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <span style="display:flex;gap:8px;flex-wrap:wrap;">${prev.sets.map((s,i)=>`<span>Set${i+1}: <strong>${s.weight}kg×${s.reps}</strong></span>`).join('')}</span>
+        <span style="display:flex;gap:8px;flex-wrap:wrap;">${prev.sets.map((s,i)=>`<span>Set${i+1}: <strong>${prevTxt(s)}</strong></span>`).join('')}</span>
         <button onclick="copyPrevSets(${ei})" style="background:var(--green-dim);border:1px solid var(--green);color:var(--green);border-radius:6px;padding:2px 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;">前回と同じ</button>
       </div>`:''}
 
+      ${lr?`
+      <div class="set-header lr"><span>SET</span><span>左 KG</span><span>左 REP</span><span>右 KG</span><span>右 REP</span><span></span></div>
+      ${ex.sets.map((st,si)=>`<div class="set-row lr${st.done?' done-row':''}">
+        <span class="set-num">${si+1}</span>
+        <input class="set-in" type="number" step=".5" min="0" value="${st.weight||''}" placeholder="${prev?.sets[si]?.weight??''}"
+          onchange="updSet(${ei},${si},'weight',this.value)">
+        <input class="set-in" type="number" step="1" min="0" value="${st.reps||''}" placeholder="${prev?.sets[si]?.reps??''}"
+          onchange="updSet(${ei},${si},'reps',this.value)">
+        <input class="set-in" type="number" step=".5" min="0" value="${st.weightR||''}" placeholder="${prev?.sets[si]?.weightR??''}"
+          onchange="updSet(${ei},${si},'weightR',this.value)">
+        <input class="set-in" type="number" step="1" min="0" value="${st.repsR||''}" placeholder="${prev?.sets[si]?.repsR??''}"
+          onchange="updSet(${ei},${si},'repsR',this.value)">
+        <button class="check-btn${st.done?' done':''}" onclick="toggleSet(${ei},${si})">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${st.done?'#000':'var(--muted)'}" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+        </button>
+      </div>`).join('')}`
+      :`
       <div class="set-header"><span>SET</span><span>KG</span><span>REP</span><span>INT</span><span></span></div>
       ${ex.sets.map((st,si)=>`<div class="set-row${st.done?' done-row':''}">
         <span class="set-num">${si+1}</span>
-        <input class="set-in" type="number" step=".5" min="0" value="${st.weight||''}" placeholder="${prev?.sets[si]?.weight||''}"
+        <input class="set-in" type="number" step=".5" min="0" value="${st.weight||''}" placeholder="${prev?.sets[si]?.weight??(isBW&&bw>0?bw:'')}"
           onchange="updSet(${ei},${si},'weight',this.value)">
-        <input class="set-in" type="number" step="1" min="0" value="${st.reps||''}" placeholder="${prev?.sets[si]?.reps||''}"
+        <input class="set-in" type="number" step="1" min="0" value="${st.reps||''}" placeholder="${prev?.sets[si]?.reps??''}"
           onchange="updSet(${ei},${si},'reps',this.value)">
         <button class="set-in" style="cursor:pointer;font-size:11px;color:var(--muted);" onclick="openStandaloneTimer()">${settings.intervalDur}s</button>
         <button class="check-btn${st.done?' done':''}" onclick="toggleSet(${ei},${si})">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${st.done?'#000':'var(--muted)'}" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
         </button>
-      </div>`).join('')}
+      </div>`).join('')}`}
       <div class="add-set-row">
         <button class="add-set-btn" onclick="addSet(${ei})">＋ セットを追加</button>
         ${ex.sets.length>1?`<button class="add-set-btn" style="color:var(--muted);" onclick="removeSet(${ei})">− セットを削除</button>`:''}
@@ -2623,14 +2717,16 @@ function renderLoggerCards(){
   }).join('');
 }
 
-function copyPrevSets(ei){
+// per-exercise override of the left/right layout
+function toggleExLR(ei){
   if(!sessionData) return;
-  const prev=getPrev(sessionData.exercises[ei].name);
-  if(!prev) return;
-  sessionData.exercises[ei].sets=prev.sets.map(s=>({weight:s.weight||0,reps:s.reps||0,done:false}));
+  const ex=sessionData.exercises[ei];
+  ex.lr=!(ex.lr??isUnilateralEx(ex.name));
+  if(!ex.lr) ex.sets.forEach(st=>{ delete st.weightR; delete st.repsR; });
   renderLoggerCards();
-  toast('前回の重量・回数をセットしました');
+  updateSessionVol();
 }
+
 
 function getPrev(exName){
   for(let i=workouts.length-1;i>=0;i--){
@@ -2643,7 +2739,7 @@ function getPrev(exName){
 function getMaxWeight(exName){
   let max=0;
   workouts.forEach(w=>(w.exercises||[]).forEach(e=>{
-    if(e.name===exName)(e.sets||[]).forEach(st=>{ if((st.weight||0)>max) max=st.weight; });
+    if(e.name===exName)(e.sets||[]).forEach(st=>{ const w=setMaxWeight(st); if(w>max) max=w; });
   }));
   return max;
 }
@@ -2655,20 +2751,48 @@ function updSet(ei,si,field,val){
 }
 function toggleSet(ei,si){
   if(!sessionData) return;
-  const st=sessionData.exercises[ei].sets[si];
-  if(!st.weight){ const dom=document.querySelectorAll(`.ex-card`)[ei]?.querySelectorAll('.set-in')[si*3]; if(dom) st.weight=parseFloat(dom.placeholder)||0; }
-  if(!st.reps){ const dom=document.querySelectorAll(`.ex-card`)[ei]?.querySelectorAll('.set-in')[si*3+1]; if(dom) st.reps=parseInt(dom.placeholder)||0; }
+  const ex=sessionData.exercises[ei];
+  const st=ex.sets[si];
+  const lr=ex.lr??isUnilateralEx(ex.name);
+  const isBW=ex.bw??isBodyweightEx(ex.name);
+  const ps=getPrev(ex.name)?.sets[si];
+  // fill blanks from last time; bodyweight moves fall back to the logged body weight
+  if(!st.weight) st.weight=ps?.weight||(isBW?currentBodyWeight():0)||0;
+  if(!st.reps)   st.reps  =ps?.reps||0;
+  if(lr){
+    if(!st.weightR) st.weightR=ps?.weightR||st.weight||0;
+    if(!st.repsR)   st.repsR  =ps?.repsR||st.reps||0;
+  }
   st.done=!st.done;
   renderLoggerCards();
   updateSessionVol();
   if(st.done) startTimer(settings.intervalDur);
 }
+
 function addSet(ei){
   if(!sessionData) return;
-  const prev=sessionData.exercises[ei].sets.slice(-1)[0];
-  sessionData.exercises[ei].sets.push({weight:prev?.weight||0,reps:prev?.reps||0,done:false});
+  const ex=sessionData.exercises[ei];
+  const last=ex.sets.slice(-1)[0];
+  const s={weight:last?.weight||0,reps:last?.reps||0,done:false};
+  if(last&&(last.weightR!=null||last.repsR!=null)){ s.weightR=last.weightR||0; s.repsR=last.repsR||0; }
+  ex.sets.push(s);
   renderLoggerCards();
 }
+
+function copyPrevSets(ei){
+  if(!sessionData) return;
+  const prev=getPrev(sessionData.exercises[ei].name);
+  if(!prev) return;
+  sessionData.exercises[ei].sets=prev.sets.map(s=>{
+    const o={weight:s.weight||0,reps:s.reps||0,done:false};
+    if(s.weightR!=null||s.repsR!=null){ o.weightR=s.weightR||0; o.repsR=s.repsR||0; }
+    return o;
+  });
+  renderLoggerCards();
+  updateSessionVol();
+  toast('前回の重量・回数をセットしました');
+}
+
 function removeSet(ei){
   if(!sessionData) return;
   if(sessionData.exercises[ei].sets.length<=1) return;
@@ -2688,7 +2812,7 @@ function finishSession(){
   clearInterval(setTimerInterval);
   const dur=Math.round((Date.now()-sessionData.startTime)/60000);
   const doneExercises=sessionData.exercises.filter(ex=>
-    ex.sets.some(st=>st.done||(st.weight>0||st.reps>0))
+    ex.sets.some(st=>st.done||st.weight>0||st.reps>0||st.weightR>0||st.repsR>0)
   );
   if(doneExercises.length===0){ toast('1セット以上記録してから保存してください','⚠️'); return; }
   const w={
@@ -2697,7 +2821,11 @@ function finishSession(){
     menuId:sessionData.menuId,
     exercises:doneExercises.map(ex=>({
       name:ex.name, part:ex.part,
-      sets:ex.sets.filter(st=>st.done||(st.weight>0||st.reps>0)).map(st=>({weight:st.weight||0,reps:st.reps||0,done:st.done}))
+      sets:ex.sets.filter(st=>st.done||st.weight>0||st.reps>0||st.weightR>0||st.repsR>0).map(st=>{
+        const o={weight:st.weight||0,reps:st.reps||0,done:st.done};
+        if(st.weightR!=null||st.repsR!=null){ o.weightR=st.weightR||0; o.repsR=st.repsR||0; }
+        return o;
+      })
     })),
     duration:Math.max(dur,1),
     note:sessionData.note,
@@ -2810,6 +2938,155 @@ function confirmAddEx(){
   renderLoggerCards();
   // ensure workout screen is showing
   if(activeScreen!=='workout'){ renderWorkoutScreen(); goTo('workout'); }
+}
+
+// ═══════════════════════════════════════════════
+// ═══════════════════════════════════════════════
+// ═══════════════════════════════════════════════
+// LOOP TIMER  (stretching / circuit — repeats until stopped)
+// ═══════════════════════════════════════════════
+// Like the other countdowns this is anchored to wall-clock time, so a locked
+// screen cannot stall it; on return it catches up through however many phases
+// elapsed while the app was suspended.
+let loopState={int:null,running:false,phase:'work',endAt:0,cycle:1,work:30,rest:10};
+
+function loopCfg(){
+  return {
+    work:Math.max(5,parseInt(settings.loopWork)||30),
+    rest:Math.max(0,parseInt(settings.loopRest)||10)
+  };
+}
+
+function openLoopTimer(){
+  const c=loopCfg();
+  if(!loopState.running){
+    loopState.work=c.work; loopState.rest=c.rest;
+    loopState.phase='work'; loopState.cycle=1; loopState.endAt=0;
+  }
+  renderLoopTimer();
+  openM('m-loop-timer');
+}
+
+function loopRemain(){
+  if(!loopState.running) return loopState.phase==='work'?loopState.work:loopState.rest;
+  return Math.max(0,Math.ceil((loopState.endAt-Date.now())/1000));
+}
+
+function loopStart(){
+  const c=loopCfg();
+  loopState.work=c.work; loopState.rest=c.rest;
+  loopState.running=true;
+  loopState.endAt=Date.now()+(loopState.phase==='work'?loopState.work:loopState.rest)*1000;
+  clearInterval(loopState.int);
+  loopState.int=setInterval(loopTick,250);
+  renderLoopTimer();
+}
+
+function loopPause(){
+  clearInterval(loopState.int); loopState.int=null;
+  loopState.running=false;
+  renderLoopTimer();
+}
+
+function loopStop(){
+  clearInterval(loopState.int); loopState.int=null;
+  loopState.running=false;
+  loopState.phase='work'; loopState.cycle=1; loopState.endAt=0;
+  renderLoopTimer();
+}
+
+function loopTick(){
+  if(!loopState.running) return;
+  // catch up through every phase that elapsed while the app was suspended
+  let guard=0;
+  while(Date.now()>=loopState.endAt&&guard++<500){
+    const finishedWork=loopState.phase==='work';
+    if(finishedWork&&loopState.rest>0){
+      loopState.phase='rest';
+      loopState.endAt+=loopState.rest*1000;
+    } else {
+      loopState.phase='work';
+      loopState.cycle++;
+      loopState.endAt+=loopState.work*1000;
+    }
+    if(guard===1) alarm(finishedWork?'⏰ 休憩！':`💪 ${loopState.cycle}セット目 スタート`);
+  }
+  renderLoopTimer();
+}
+
+function setLoopVal(key,v){
+  const n=parseInt(v);
+  if(isNaN(n)) return;
+  settings[key==='work'?'loopWork':'loopRest']=Math.max(key==='work'?5:0,n);
+  saveSettings();
+  if(!loopState.running){ const c=loopCfg(); loopState.work=c.work; loopState.rest=c.rest; }
+  renderLoopTimer();
+}
+
+function renderLoopTimer(){
+  const body=document.getElementById('loop-timer-body');
+  if(!body) return;
+  const c=loopCfg();
+  const rem=loopRemain();
+  const total=loopState.phase==='work'?loopState.work:(loopState.rest||1);
+  const pct=total>0?rem/total:0;
+  const circ=2*Math.PI*54;
+  const off=(circ*(1-pct)).toFixed(2);
+  const work=loopState.phase==='work';
+  const col=work?'#00e676':'#ffd740';
+  const m=Math.floor(rem/60),s=rem%60;
+
+  body.innerHTML=`<div style="text-align:center;padding:6px 0 18px;">
+    <div style="font-size:13px;font-weight:800;color:${col};letter-spacing:1px;margin-bottom:2px;">
+      ${work?'💪 運動中':'😮‍💨 休憩中'}
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:12px;">${loopState.cycle} セット目</div>
+
+    <div style="position:relative;width:150px;height:150px;margin:0 auto 18px;">
+      <svg width="150" height="150" viewBox="0 0 136 136" style="transform:rotate(-90deg);">
+        <circle cx="68" cy="68" r="54" fill="none" stroke="var(--border)" stroke-width="7"/>
+        <circle cx="68" cy="68" r="54" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round"
+          stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${off}"/>
+      </svg>
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:900;letter-spacing:-1px;color:${col};">${m}:${String(s).padStart(2,'0')}</div>
+    </div>
+
+    <div class="form-row" style="margin-bottom:14px;">
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="label">運動 (秒)</label>
+        <input class="field" type="number" min="5" max="3600" value="${c.work}" ${loopState.running?'disabled':''}
+          style="text-align:center;" onchange="setLoopVal('work',this.value)">
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="label">休憩 (秒)　<span style="font-weight:400;">0で無し</span></label>
+        <input class="field" type="number" min="0" max="3600" value="${c.rest}" ${loopState.running?'disabled':''}
+          style="text-align:center;" onchange="setLoopVal('rest',this.value)">
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:16px;">
+      ${[[20,10],[30,10],[45,15],[60,20]].map(([w,rr])=>`<button onclick="setLoopPreset(${w},${rr})" ${loopState.running?'disabled':''}
+        style="padding:6px 12px;border-radius:16px;border:1px solid ${c.work===w&&c.rest===rr?'var(--green)':'var(--border)'};
+        background:${c.work===w&&c.rest===rr?'var(--green-dim)':'var(--s2)'};
+        color:${c.work===w&&c.rest===rr?'var(--green)':'var(--muted)'};font-size:12px;font-weight:700;cursor:pointer;">${w}/${rr}秒</button>`).join('')}
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:center;gap:16px;">
+      <button onclick="loopStop()" style="width:48px;height:48px;border-radius:50%;background:var(--s2);border:1px solid var(--border);cursor:pointer;font-size:18px;color:var(--text);">↺</button>
+      <button onclick="${loopState.running?'loopPause()':'loopStart()'}"
+        style="width:72px;height:72px;border-radius:50%;background:${loopState.running?'#ef5350':'var(--green)'};border:none;cursor:pointer;font-size:28px;
+        box-shadow:0 4px 18px ${loopState.running?'rgba(239,83,80,.4)':'var(--green-glow)'};">${loopState.running?'⏸':'▶'}</button>
+      <div style="width:48px;"></div>
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin-top:14px;line-height:1.6;">
+      止めるまで運動と休憩を繰り返します。<br>画面を消しても時間は正しく進みます。
+    </div>
+  </div>`;
+}
+
+function setLoopPreset(w,r){
+  settings.loopWork=w; settings.loopRest=r; saveSettings();
+  const c=loopCfg(); loopState.work=c.work; loopState.rest=c.rest;
+  renderLoopTimer();
 }
 
 // ═══════════════════════════════════════════════
@@ -3215,7 +3492,7 @@ async function generateShareCanvas(w){
       ctx.fillStyle=col; ctx.font='bold 14px -apple-system,sans-serif';
       ctx.fillText(PART_NAME[ex.part]||'',rx+16,ey+52);
       if(ex.sets&&ex.sets.length){
-        const best=`${Math.max(...ex.sets.map(s=>s.weight||0))}kg × ${ex.sets.length}set`;
+        const best=`${Math.max(...ex.sets.map(s=>setMaxWeight(s)))}kg × ${ex.sets.length}set`;
         ctx.fillStyle=muted; ctx.font='16px -apple-system,sans-serif';
         ctx.textAlign='right'; ctx.fillText(best,rx+rw-10,ey+52); ctx.textAlign='left';
       }
@@ -3283,7 +3560,7 @@ function buildMySummary(){
   const dates=[...new Set(workouts.map(w=>w.date))].sort().reverse().slice(0,FRIEND_MAX_DATES);
   const prMap={};
   workouts.forEach(w=>(w.exercises||[]).forEach(ex=>(ex.sets||[]).forEach(st=>{
-    const rm=calc1RM(st.weight||0,st.reps||0), wt=st.weight||0;
+    const rm=setBest1RM(st), wt=setMaxWeight(st);
     const cur=prMap[ex.name];
     if(!cur) prMap[ex.name]=[rm,wt];
     else { if(rm>cur[0]) cur[0]=rm; if(wt>cur[1]) cur[1]=wt; }
@@ -3830,6 +4107,7 @@ window.addEventListener('hashchange',checkFriendLink);
 // wall-clock time, so re-sync at once instead of waiting for the next tick.
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) return;
+  if(loopState.running) loopTick();
   if(sessionData&&sessionData.currentRestStart!==null){
     updateSetTimerUI();
     if(setTimerRemain()<=0) endSetTimer(true);
